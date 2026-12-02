@@ -36,7 +36,7 @@ def test_accepts_valid_turn(client, turn_start):
         {"sample_rate": 0},
         {"sample_rate": "48000"},
         {"turn_id": " "},
-        {"type": "turn_end"},
+        {"type": "unknown"},
     ],
 )
 def test_rejects_invalid_start_and_allows_retry(client, turn_start, invalid_fields):
@@ -76,7 +76,64 @@ def test_handles_malformed_json_and_binary_messages(client, turn_start):
         assert ws.receive_json() == {"type": "error", "code": "invalid_turn_start"}
 
         ws.send_bytes(b"\x00\x00")
-        assert ws.receive_json() == {"type": "error", "code": "expected_text"}
+        assert ws.receive_json() == {"type": "error", "code": "no_active_turn"}
 
         ws.send_json(turn_start)
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+
+def test_finishes_turn_with_partial_tail_and_accepts_another_turn(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+
+        ws.send_bytes(bytes(1920))
+        ws.send_bytes(bytes(128))
+        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2048})
+        assert ws.receive_json() == {
+            "type": "turn_ended",
+            "turn_id": "turn-001",
+            "received_bytes": 2048,
+        }
+
+        ws.send_json({**turn_start, "turn_id": "turn-002"})
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": "turn-002", "pcm_bytes": 2})
+        assert ws.receive_json()["received_bytes"] == 2
+
+
+def test_count_mismatch_rejects_turn_and_allows_restart(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(1920))
+        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2048})
+        assert ws.receive_json() == {
+            "type": "error",
+            "code": "pcm_byte_count_mismatch",
+            "turn_id": "turn-001",
+            "received_bytes": 1920,
+        }
+
+        ws.send_json({**turn_start, "turn_id": "turn-002"})
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
+
+
+def test_rejects_invalid_end_and_incomplete_samples(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        end = {"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2}
+        ws.send_json(end)
+        assert ws.receive_json() == {"type": "error", "code": "no_active_turn"}
+
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(1))
+        assert ws.receive_json() == {"type": "error", "code": "invalid_pcm_chunk"}
+        ws.send_json({**end, "pcm_bytes": "2"})
+        assert ws.receive_json() == {"type": "error", "code": "invalid_turn_end"}
+        ws.send_json({**end, "turn_id": "turn-002"})
+        assert ws.receive_json() == {"type": "error", "code": "turn_id_mismatch"}
+        ws.send_bytes(bytes(2))
+        ws.send_json(end)
+        assert ws.receive_json()["type"] == "turn_ended"
