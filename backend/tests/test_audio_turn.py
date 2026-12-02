@@ -1,0 +1,82 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def turn_start():
+    return {
+        "type": "turn_start",
+        "turn_id": "turn-001",
+        "sample_rate": 48000,
+        "channels": 1,
+        "format": "pcm_s16le",
+    }
+
+
+def test_accepts_valid_turn(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        {"format": "mp3"},
+        {"channels": 2},
+        {"channels": True},
+        {"sample_rate": 0},
+        {"sample_rate": "48000"},
+        {"turn_id": " "},
+        {"type": "turn_end"},
+    ],
+)
+def test_rejects_invalid_start_and_allows_retry(client, turn_start, invalid_fields):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({**turn_start, **invalid_fields})
+        assert ws.receive_json() == {"type": "error", "code": "invalid_turn_start"}
+
+        ws.send_json(turn_start)
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+
+def test_duplicate_start_preserves_existing_turn(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+        ws.send_json({**turn_start, "turn_id": "turn-002"})
+        assert ws.receive_json() == {
+            "type": "error",
+            "code": "turn_already_active",
+            "turn_id": "turn-001",
+        }
+
+
+def test_each_connection_can_open_its_own_turn(client, turn_start):
+    with client.websocket_connect("/ws") as first, client.websocket_connect("/ws") as second:
+        first.send_json(turn_start)
+        assert first.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+        second.send_json({**turn_start, "turn_id": "turn-002"})
+        assert second.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
+
+
+def test_handles_malformed_json_and_binary_messages(client, turn_start):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text("{")
+        assert ws.receive_json() == {"type": "error", "code": "invalid_turn_start"}
+
+        ws.send_bytes(b"\x00\x00")
+        assert ws.receive_json() == {"type": "error", "code": "expected_text"}
+
+        ws.send_json(turn_start)
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
