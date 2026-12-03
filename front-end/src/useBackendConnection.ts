@@ -12,6 +12,7 @@ export function useBackendConnection() {
     let socket: WebSocket
     try {
       socket = new WebSocket(backendUrl)
+      socket.binaryType = 'arraybuffer'
     } catch {
       setStatus('Connection failed')
       return

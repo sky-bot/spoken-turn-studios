@@ -180,6 +180,17 @@ h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 .recording-state { margin: 1rem 0 .9rem; font-weight: 600; }
 .hint { margin: 0; max-width: 24rem; color: #536176; font-size: .875rem; line-height: 1.5; }
 .controls { display: flex; flex-wrap: wrap; gap: .6rem; }
+.transcript, .turn-timings {
+  padding: 1.15rem clamp(1rem, 4vw, 1.75rem);
+  border-top: 1px solid #e4ebf4;
+}
+.transcript h3, .turn-timings h3 { margin: 0; font-size: .875rem; }
+.transcript p { margin: .5rem 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.timings-summary { margin: .6rem 0 0; font-size: .875rem; }
+.timings-list { margin: .65rem 0 0; font-size: .875rem; }
+.timings-list > div { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; }
+.turn-timings h4 { margin: .8rem 0 0; font-size: .875rem; }
+.timings-list dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 button {
   min-height: 2.75rem;

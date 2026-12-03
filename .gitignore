@@ -2,6 +2,7 @@
 node_modules/
 dist/
 .next/
+# Keep local environment files private and share only the empty template.
 .env
 .env.*
 !.env.example

@@ -1,12 +1,15 @@
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
 import { useRecording } from './useRecording'
+import { RecordingPlayback } from './RecordingPlayback'
+import { TurnTimings } from './TurnTimings'
 
 export function RecordingConsole() {
   const connection = useBackendConnection()
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
-  const { state } = recording
+  const { state, transcript, timing } = recording
+  const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
 
   return (
     <div className="studio">
@@ -18,7 +21,7 @@ export function RecordingConsole() {
       </header>
       <main>
         <h1>Recording console</h1>
-        <p className="intro">Capture a voice turn and stream it to the server.</p>
+        <p className="intro">Capture a voice turn and play back the server’s recording.</p>
         <section className="recorder" aria-labelledby="recording-title">
           <header className="recording-header">
             <h2 id="recording-title">Microphone test</h2>
@@ -50,6 +53,7 @@ export function RecordingConsole() {
               <p className="hint" aria-live="polite">
                 {state.phase === 'recording' && 'Recording…'}
                 {state.phase === 'finishing' && 'Finishing recording…'}
+                {state.phase === 'awaiting-wav' && `Server received ${state.bytes.toLocaleString()} audio bytes. Waiting for the recording…`}
                 {state.phase === 'received' && `Server received ${state.bytes.toLocaleString()} audio bytes.`}
               </p>
               {state.phase === 'error' && <p className="microphone-error" role="alert">{state.message}</p>}
@@ -59,7 +63,7 @@ export function RecordingConsole() {
                 className="push-to-talk"
                 type="button"
                 aria-describedby="push-to-talk-help"
-                disabled={connection.status !== 'Connected' || microphone.status !== 'active' || state.phase === 'finishing'}
+                disabled={connection.status !== 'Connected' || microphone.status !== 'active' || finishing}
                 onPointerDown={(event) => {
                   if (event.button === 0 && event.isPrimary !== false && recording.start()) {
                     event.currentTarget.setPointerCapture(event.pointerId)
@@ -83,9 +87,20 @@ export function RecordingConsole() {
                 }}
                 onBlur={recording.stop}
               >Push to talk</button>
-              <button type="button" disabled>Play recording</button>
+              <RecordingPlayback wav={recording.wav} busy={state.phase === 'recording' || finishing} />
             </div>
           </div>
+          {transcript && (
+            <section className="transcript" aria-labelledby="transcript-title">
+              <h3 id="transcript-title">Transcript</h3>
+              <p aria-live="polite">
+                {transcript.phase === 'pending' && 'Transcribing…'}
+                {transcript.phase === 'received' && (transcript.text || 'No speech detected.')}
+                {transcript.phase === 'error' && transcript.message}
+              </p>
+            </section>
+          )}
+          {timing && <TurnTimings timing={timing} />}
         </section>
       </main>
     </div>
