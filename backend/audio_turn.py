@@ -1,7 +1,10 @@
 import json
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
+
+from wav_encoder import MAX_WAV_SAMPLE_RATE
 
 TurnId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -9,7 +12,7 @@ TurnId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 class TurnStart(BaseModel):
     type: Literal["turn_start"]
     turn_id: TurnId
-    sample_rate: Annotated[int, Field(strict=True, gt=0)]
+    sample_rate: Annotated[int, Field(strict=True, gt=0, le=MAX_WAV_SAMPLE_RATE)]
     channels: Annotated[int, Field(strict=True, ge=1, le=1)]
     format: Literal["pcm_s16le"]
 
@@ -18,6 +21,13 @@ class TurnEnd(BaseModel):
     type: Literal["turn_end"]
     turn_id: TurnId
     pcm_bytes: Annotated[int, Field(strict=True, ge=0)]
+
+
+@dataclass(frozen=True)
+class CompletedTurn:
+    turn_id: str
+    sample_rate: int
+    pcm: bytes
 
 
 class AudioTurnSession:
@@ -36,7 +46,7 @@ class AudioTurnSession:
         self._pcm.extend(chunk)
         return None
 
-    def receive_control(self, message: str) -> dict[str, str | int]:
+    def receive_control(self, message: str) -> dict[str, str | int] | CompletedTurn:
         try:
             payload = json.loads(message)
         except (ValueError, RecursionError):
@@ -62,20 +72,22 @@ class AudioTurnSession:
         self._active_turn = turn
         return {"type": "turn_started", "turn_id": turn.turn_id}
 
-    def _finish(self, payload: object) -> dict[str, str | int]:
+    def _finish(self, payload: object) -> dict[str, str | int] | CompletedTurn:
         try:
             end = TurnEnd.model_validate(payload)
         except ValidationError:
             return {"type": "error", "code": "invalid_turn_end"}
 
-        if self._active_turn is None:
+        turn = self._active_turn
+        if turn is None:
             return {"type": "error", "code": "no_active_turn"}
-        if end.turn_id != self._active_turn.turn_id:
+        if end.turn_id != turn.turn_id:
             return {"type": "error", "code": "turn_id_mismatch"}
 
-        received_bytes = len(self._pcm)
+        pcm = self._pcm
+        received_bytes = len(pcm)
         self._active_turn = None
-        self._pcm.clear()
+        self._pcm = bytearray()
         if end.pcm_bytes != received_bytes:
             return {
                 "type": "error",
@@ -84,8 +96,4 @@ class AudioTurnSession:
                 "received_bytes": received_bytes,
             }
 
-        return {
-            "type": "turn_ended",
-            "turn_id": end.turn_id,
-            "received_bytes": received_bytes,
-        }
+        return CompletedTurn(turn_id=turn.turn_id, sample_rate=turn.sample_rate, pcm=bytes(pcm))

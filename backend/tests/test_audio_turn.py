@@ -1,3 +1,7 @@
+import struct
+import wave
+from io import BytesIO
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,6 +38,7 @@ def test_accepts_valid_turn(client, turn_start):
         {"channels": 2},
         {"channels": True},
         {"sample_rate": 0},
+        {"sample_rate": 0x80000000},
         {"sample_rate": "48000"},
         {"turn_id": " "},
         {"type": "unknown"},
@@ -82,25 +87,38 @@ def test_handles_malformed_json_and_binary_messages(client, turn_start):
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
 
 
-def test_finishes_turn_with_partial_tail_and_accepts_another_turn(client, turn_start):
+def test_returns_wav_with_partial_tail_and_accepts_another_turn(client, turn_start):
+    sample_rate = 44100
+    full_chunk = struct.pack("<hhhh", -32768, 0, 32767, -1) * 220 + b"\x00\x01\x02\x03"
+    tail = struct.pack("<hhh", 0, 258, -258)
+    pcm = full_chunk + tail
     with client.websocket_connect("/ws") as ws:
-        ws.send_json(turn_start)
+        ws.send_json({**turn_start, "sample_rate": sample_rate})
         assert ws.receive_json()["type"] == "turn_started"
 
-        ws.send_bytes(bytes(1920))
-        ws.send_bytes(bytes(128))
-        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2048})
+        ws.send_bytes(full_chunk)
+        ws.send_bytes(tail)
+        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": len(pcm)})
         assert ws.receive_json() == {
             "type": "turn_ended",
             "turn_id": "turn-001",
-            "received_bytes": 2048,
+            "received_bytes": len(pcm),
         }
+        with wave.open(BytesIO(ws.receive_bytes()), "rb") as recording:
+            assert recording.getnchannels() == 1
+            assert recording.getsampwidth() == 2
+            assert recording.getframerate() == sample_rate
+            assert recording.getnframes() == len(pcm) // 2
+            assert recording.readframes(recording.getnframes()) == pcm
 
         ws.send_json({**turn_start, "turn_id": "turn-002"})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
         ws.send_bytes(bytes(2))
         ws.send_json({"type": "turn_end", "turn_id": "turn-002", "pcm_bytes": 2})
         assert ws.receive_json()["received_bytes"] == 2
+        with wave.open(BytesIO(ws.receive_bytes()), "rb") as recording:
+            assert recording.getframerate() == turn_start["sample_rate"]
+            assert recording.readframes(recording.getnframes()) == bytes(2)
 
 
 def test_count_mismatch_rejects_turn_and_allows_restart(client, turn_start):
