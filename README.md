@@ -17,7 +17,9 @@ py -3.14 -m venv .venv
 
 If you already have `backend/.venv`, skip the virtual environment creation command. Check [the health endpoint](http://127.0.0.1:8000/health) for `{"status":"ok"}`. The audio WebSocket listens at `ws://127.0.0.1:8000/ws`. Local development requires no database or provider credentials.
 
-For a valid turn, the WebSocket sends the `turn_ended` acknowledgement followed by one binary WAV message. A byte-count mismatch returns an error and discards the recording.
+To enable transcription, copy `backend/.env.example` to `backend/.env` and fill in `DEEPGRAM_API_KEY`. FastAPI reads it at startup. A process environment variable of the same name takes precedence. If you already have the virtual environment, rerun the requirements install above before restarting FastAPI.
+
+With a key configured, FastAPI sends the completed WAV to Deepgram and then sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, FastAPI sends `transcription_error` for that turn. Playback works without a key and remains available if transcription fails.
 
 ### Frontend
 
@@ -31,7 +33,11 @@ npm run dev
 
 Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). The console connects to the backend automatically. For a different WebSocket endpoint, set `VITE_BACKEND_WS_URL` in `front-end/.env.local` and restart Vite. Use a secure WebSocket when serving the console over HTTPS.
 
-To check the microphone, select **Enable microphone**, allow access, and speak. The input meter should move. With the backend connected, hold **Push to talk** (or focus it and hold Space), say “Friday at seven … for four, under Priya,” then release. The console shows how many PCM bytes the server acknowledged. Playback in the console comes in FE-06. Select **Disable microphone** to release the device.
+To check the microphone, select **Enable microphone**, allow access, and speak. The input meter should move. With the backend connected, hold **Push to talk** (or focus it and hold Space), say “Friday at seven … for four, under Priya,” then release. Select **Play recording** once it becomes available. Listen for the pause after “seven” and the final syllable of “Priya.” If Deepgram is configured, wait for **Transcript** and compare its text with the playback. The console keeps the latest WAV in browser memory until you refresh or close the page. Select **Disable microphone** to release the device.
+
+If the console acknowledges the PCM byte count and playback stays unavailable, check that the running backend includes BE-04. In the browser’s Network panel, the incoming `turn_ended` message should be followed by a binary WAV on `/ws`.
+
+**Turn timings** shows how long you held push-to-talk, the final audio flush, acknowledgement, WAV delivery, transcript wait, and transcript UI update. Release-to-transcript is measured through React's DOM update. Press-to-transcript includes speaking and pauses. WAV encoding and the Deepgram request are separate backend measurements that can overlap the browser timings. The Deepgram request includes the provider round trip.
 
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 

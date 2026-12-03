@@ -126,9 +126,25 @@ describe('Recording console', () => {
     expect(cancelFrame).toHaveBeenCalledWith(1)
   })
 
-  it('streams full chunks and the partial tail before ending the turn', async () => {
+  it('streams the partial tail before ending the turn and plays only the acknowledged WAV', async () => {
     const { port } = mockMicrophone(44_100)
-    render(<RecordingConsole />)
+    const createObjectURL = vi.fn<(wav: Blob) => string>()
+      .mockReturnValueOnce('blob:first')
+      .mockReturnValueOnce('blob:second')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = revokeObjectURL
+    })
+    const play = vi.fn().mockResolvedValue(undefined)
+    const pause = vi.fn()
+    const audioSource = vi.fn()
+    vi.stubGlobal('Audio', class {
+      play = play
+      pause = pause
+      constructor(url: string) { audioSource(url) }
+    })
+    const { unmount } = render(<RecordingConsole />)
     const socket = FakeSocket.instances[0]
     act(() => {
       socket.readyState = FakeSocket.OPEN
@@ -137,6 +153,8 @@ describe('Recording console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
     await screen.findByRole('button', { name: 'Disable microphone' })
     const record = screen.getByRole('button', { name: 'Push to talk' })
+    const playback = screen.getByRole<HTMLButtonElement>('button', { name: 'Play recording' })
+    expect(playback.disabled).toBe(true)
     fireEvent.keyDown(record, { key: ' ' })
     fireEvent.keyDown(record, { key: ' ', repeat: true })
 
@@ -161,12 +179,53 @@ describe('Recording console', () => {
     expect(JSON.parse(String(socket.send.mock.calls[3][0]))).toEqual({
       type: 'turn_end', turn_id: turnId, pcm_bytes: 1768,
     })
-    act(() => {
-      socket.dispatchEvent(new MessageEvent('message', {
-        data: JSON.stringify({ type: 'turn_ended', turn_id: turnId, received_bytes: 1768 }),
-      }))
-    })
+    function reply(data: string | ArrayBuffer) {
+      act(() => { socket.dispatchEvent(new MessageEvent('message', { data })) })
+    }
+    const wav = new ArrayBuffer(44)
+    new Uint8Array(wav).set(new TextEncoder().encode('RIFF\u0024\u0000\u0000\u0000WAVE'))
+    reply(wav)
+    expect(createObjectURL).not.toHaveBeenCalled()
+    reply(JSON.stringify({ type: 'turn_ended', turn_id: turnId, received_bytes: 1768, wav_encode_ms: 21 }))
+    expect(playback.disabled).toBe(true)
+    reply(wav)
     expect(screen.getByText(`Server received ${(1768).toLocaleString()} audio bytes.`)).toBeTruthy()
+    expect(screen.getByText('Transcribing…')).toBeTruthy()
+    expect(screen.getByText('Final audio flush')).toBeTruthy()
+    expect(screen.getByText('WAV encoding').nextElementSibling?.textContent).toBe('21 ms')
+    expect(screen.queryByText(/Release to transcript/)).toBeNull()
+    expect(playback.disabled).toBe(false)
+    expect(createObjectURL.mock.calls[0][0]).toMatchObject({ size: wav.byteLength, type: 'audio/wav' })
+    expect(audioSource).toHaveBeenLastCalledWith('blob:first')
+    expect(play).not.toHaveBeenCalled()
+    fireEvent.click(playback)
+    expect(play).toHaveBeenCalledOnce()
+    reply(JSON.stringify({ type: 'transcript', turn_id: turnId, text: 'Friday at seven.', deepgram_request_ms: 420 }))
+    expect(screen.getByText('Friday at seven.')).toBeTruthy()
+    expect(screen.getByText(/Release to transcript/)).toBeTruthy()
+    expect(screen.getByText('Transcript UI update')).toBeTruthy()
+    expect(screen.getByText('Deepgram request').nextElementSibling?.textContent).toBe('420 ms')
+
+    fireEvent.keyDown(record, { key: ' ' })
+    expect(playback.disabled).toBe(true)
+    expect(screen.queryByText('Friday at seven.')).toBeNull()
+    expect(screen.queryByText('Turn timings')).toBeNull()
+    expect(pause).toHaveBeenCalled()
+    const secondTurn = port.postMessage.mock.lastCall![0].turnId
+    fireEvent.keyUp(record, { key: ' ' })
+    capture({ type: 'stopped', turnId: secondTurn })
+    reply(JSON.stringify({ type: 'turn_ended', turn_id: secondTurn, received_bytes: 0 }))
+    reply(wav)
+    reply(JSON.stringify({ type: 'transcript', turn_id: turnId, text: 'Stale transcript' }))
+    expect(screen.getByText('Transcribing…')).toBeTruthy()
+    expect(screen.queryByText('Stale transcript')).toBeNull()
+    reply(JSON.stringify({ type: 'transcription_error', turn_id: secondTurn, code: 'transcription_failed' }))
+    expect(screen.getByText('The server could not transcribe this recording.')).toBeTruthy()
+    expect(playback.disabled).toBe(false)
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:first')
+    expect(audioSource).toHaveBeenLastCalledWith('blob:second')
+    unmount()
+    expect(revokeObjectURL).toHaveBeenLastCalledWith('blob:second')
   })
 
   it('uses pointer capture so release can finish a turn outside the button', async () => {

@@ -1,3 +1,4 @@
+import asyncio
 import struct
 import wave
 from io import BytesIO
@@ -6,10 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
+from transcription import TranscriptionError
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
     with TestClient(app) as client:
         yield client
 
@@ -99,7 +102,9 @@ def test_returns_wav_with_partial_tail_and_accepts_another_turn(client, turn_sta
         ws.send_bytes(full_chunk)
         ws.send_bytes(tail)
         ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": len(pcm)})
-        assert ws.receive_json() == {
+        ended = ws.receive_json()
+        assert ended.pop("wav_encode_ms") >= 0
+        assert ended == {
             "type": "turn_ended",
             "turn_id": "turn-001",
             "received_bytes": len(pcm),
@@ -134,6 +139,66 @@ def test_count_mismatch_rejects_turn_and_allows_restart(client, turn_start):
             "received_bytes": 1920,
         }
 
+        ws.send_json({**turn_start, "turn_id": "turn-002"})
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
+
+
+def test_transcription_does_not_block_the_next_turn(client, turn_start):
+    class FakeTranscriber:
+        calls = []
+        second_turn = asyncio.Event()
+
+        async def transcribe(self, wav):
+            self.calls.append(wav)
+            if len(self.calls) == 1:
+                await self.second_turn.wait()
+                return "Friday at seven."
+            self.second_turn.set()
+            return "For four, under Priya."
+
+    provider = FakeTranscriber()
+    app.state.transcriber = provider
+
+    with client.websocket_connect("/ws") as ws:
+        wavs = []
+        for turn_id, pcm in (("turn-001", b"\x01\x00"), ("turn-002", b"\x02\x00")):
+            ws.send_json({**turn_start, "turn_id": turn_id})
+            assert ws.receive_json() == {"type": "turn_started", "turn_id": turn_id}
+            ws.send_bytes(pcm)
+            ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": len(pcm)})
+            ended = ws.receive_json()
+            assert ended.pop("wav_encode_ms") >= 0
+            assert ended == {"type": "turn_ended", "turn_id": turn_id, "received_bytes": 2}
+            wavs.append(ws.receive_bytes())
+        replies = [ws.receive_json(), ws.receive_json()]
+
+    assert provider.calls == wavs
+    assert all(reply["deepgram_request_ms"] >= 0 for reply in replies)
+    assert {reply["turn_id"]: reply["text"] for reply in replies if reply["type"] == "transcript"} == {
+        "turn-001": "Friday at seven.",
+        "turn-002": "For four, under Priya.",
+    }
+
+
+def test_transcription_failure_preserves_playback(client, turn_start):
+    class FailingTranscriber:
+        async def transcribe(self, wav):
+            raise TranscriptionError("provider details stay on the server")
+
+    app.state.transcriber = FailingTranscriber()
+
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        failure = ws.receive_json()
+        assert failure.pop("deepgram_request_ms") >= 0
+        assert failure == {
+            "type": "transcription_error", "turn_id": "turn-001", "code": "transcription_failed",
+        }
         ws.send_json({**turn_start, "turn_id": "turn-002"})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
 
