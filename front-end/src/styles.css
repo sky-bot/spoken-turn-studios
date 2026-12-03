@@ -198,6 +198,7 @@ button:disabled {
 }
 
 .primary-control { background: #e2ebf8; border-color: #cddbef; }
+.push-to-talk { touch-action: none; user-select: none; }
 button:not(:disabled) { cursor: pointer; }
 button:not(:disabled):hover { border-color: #829ab9; }
 button:focus-visible { outline: 2px solid #496385; outline-offset: 3px; }
