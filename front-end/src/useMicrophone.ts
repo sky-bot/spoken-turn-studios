@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import captureUrl from './pcmCapture.worklet?worker&url'
+import type { PcmCapture } from './pcmCaptureProtocol'
 
 type MicrophoneStatus = 'idle' | 'requesting' | 'active' | 'error'
 
@@ -21,6 +23,7 @@ export function useMicrophone() {
   const [level, setLevel] = useState(0)
   const [error, setError] = useState('')
   const stop = useRef<(() => void) | null>(null)
+  const capture = useRef<PcmCapture | null>(null)
 
   useEffect(() => () => stop.current?.(), [])
 
@@ -40,6 +43,7 @@ export function useMicrophone() {
 
     let stream: MediaStream | undefined
     let context: AudioContext | undefined
+    let worklet: AudioWorkletNode | undefined
     let frame: number | undefined
     let stopped = false
     const onEnded = () => {
@@ -52,6 +56,12 @@ export function useMicrophone() {
     function release() {
       stopped = true
       if (frame !== undefined) cancelAnimationFrame(frame)
+      if (worklet) {
+        worklet.onprocessorerror = null
+        worklet.disconnect()
+        worklet.port.close()
+        capture.current = null
+      }
       stream?.getTracks().forEach((track) => {
         track.removeEventListener('ended', onEnded)
         track.stop()
@@ -73,11 +83,28 @@ export function useMicrophone() {
       context = new AudioContext()
       const analyser = context.createAnalyser()
       analyser.fftSize = 1024
-      context.createMediaStreamSource(stream).connect(analyser)
+      const source = context.createMediaStreamSource(stream)
+      source.connect(analyser)
       const samples = new Float32Array(analyser.fftSize)
       stream.getAudioTracks().forEach((track) => track.addEventListener('ended', onEnded))
+      await context.audioWorklet.addModule(captureUrl)
+      if (stopped) return
+      worklet = new AudioWorkletNode(context, 'pcm-capture', {
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      })
+      worklet.onprocessorerror = () => {
+        release()
+        setLevel(0)
+        setError('Audio capture stopped. Enable the microphone to try again.')
+        setStatus('error')
+      }
+      source.connect(worklet)
+      // The output is silent. Connecting it keeps the capture graph rendering.
+      worklet.connect(context.destination)
       await context.resume()
       if (stopped) return
+      capture.current = { port: worklet.port, sampleRate: context.sampleRate }
 
       function measure() {
         analyser.getFloatTimeDomainData(samples)
@@ -97,5 +124,5 @@ export function useMicrophone() {
     }
   }
 
-  return { status, level, error, enable, disable }
+  return { status, level, error, enable, disable, capture }
 }

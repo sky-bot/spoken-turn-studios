@@ -29,7 +29,9 @@ npm run dev
 
 Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). The console connects to the backend automatically. For a different WebSocket endpoint, set `VITE_BACKEND_WS_URL` in `front-end/.env.local` and restart Vite. Use a secure WebSocket when serving the console over HTTPS.
 
-To check the microphone, select **Enable microphone**, allow access, and speak. The input meter should move. Select **Disable microphone** to release the device. To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**. Push-to-talk and playback will be enabled in the next recording milestone.
+To check the microphone, select **Enable microphone**, allow access, and speak. The input meter should move. With the backend connected, hold **Push to talk** (or focus it and hold Space), say “Friday at seven … for four, under Priya,” then release. The console shows how many PCM bytes the server acknowledged. Playback in the console comes in FE-06. Select **Disable microphone** to release the device.
+
+To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
 ## Run tests
 
