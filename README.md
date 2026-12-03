@@ -17,6 +17,8 @@ py -3.14 -m venv .venv
 
 If you already have `backend/.venv`, skip the virtual environment creation command. Check [the health endpoint](http://127.0.0.1:8000/health) for `{"status":"ok"}`. The audio WebSocket listens at `ws://127.0.0.1:8000/ws`. Local development requires no database or provider credentials.
 
+For a valid turn, the WebSocket sends the `turn_ended` acknowledgement followed by one binary WAV message. A byte-count mismatch returns an error and discards the recording.
+
 ### Frontend
 
 In a second terminal at the repository root:
@@ -34,5 +36,5 @@ To check the microphone, select **Enable microphone**, allow access, and speak. 
 ## Run tests
 
 - Frontend, from `front-end` after `npm ci`: `npm test`. The tests mock the WebSocket and microphone.
-- Backend, from `backend`: install `requirements-dev.txt` using `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then run `.\.venv\Scripts\python.exe -m pytest -q`.
+- Backend, from the repository root: install the test dependencies with `.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt`, then run `.\backend\.venv\Scripts\python.exe -m pytest -q`. The WebSocket tests decode the returned WAV and compare its PCM bytes with the input.
 - Frontend type check and production build, from `front-end`: `npm run build`.
