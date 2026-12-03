@@ -1,32 +1,18 @@
 import asyncio
-import os
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-import httpx2
-from dotenv import dotenv_values
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from audio_turn import AudioTurnSession, CompletedTurn
-from transcription import DeepgramTranscriber, Transcriber, TranscriptionError
+from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    api_key = os.environ.get("DEEPGRAM_API_KEY")
-    if api_key is None:
-        config = dotenv_values(Path(__file__).with_name(".env"), interpolate=False)
-        api_key = config.get("DEEPGRAM_API_KEY")
-
-    app.state.transcriber = None
-    if not api_key or not api_key.strip():
-        yield
-        return
-
-    async with httpx2.AsyncClient(timeout=10.0) as client:
-        app.state.transcriber = DeepgramTranscriber(client, api_key.strip())
+    async with configured_transcriber() as transcriber:
+        app.state.transcriber = transcriber
         yield
 
 
@@ -48,6 +34,7 @@ async def audio_turn(websocket: WebSocket) -> None:
 
     async def send_transcript(provider: Transcriber, turn_id: str, wav: bytes, has_samples: bool):
         started = time.perf_counter()
+        result: dict[str, str | float]
         try:
             async with asyncio.timeout(10):
                 text = await provider.transcribe(wav) if has_samples else ""
@@ -55,7 +42,8 @@ async def audio_turn(websocket: WebSocket) -> None:
         except (TranscriptionError, TimeoutError):
             result = {"type": "transcription_error", "turn_id": turn_id, "code": "transcription_failed"}
         if has_samples:
-            result["deepgram_request_ms"] = (time.perf_counter() - started) * 1000
+            result["transcription_request_ms"] = (time.perf_counter() - started) * 1000
+            result["transcription_provider"] = provider.name
 
         try:
             async with send_lock:

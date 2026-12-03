@@ -37,7 +37,9 @@ To check the microphone, select **Enable microphone**, allow access, and speak. 
 
 If the console acknowledges the PCM byte count and playback stays unavailable, check that the running backend includes BE-04. In the browser’s Network panel, the incoming `turn_ended` message should be followed by a binary WAV on `/ws`.
 
-**Turn timings** shows how long you held push-to-talk, the final audio flush, acknowledgement, WAV delivery, transcript wait, and transcript UI update. Release-to-transcript is measured through React's DOM update. Press-to-transcript includes speaking and pauses. WAV encoding and the Deepgram request are separate backend measurements that can overlap the browser timings. The Deepgram request includes the provider round trip.
+**Turn timings** shows how long you held push-to-talk, the final audio flush, acknowledgement, WAV delivery, transcript wait, and transcript UI update. Release-to-transcript is measured through React's DOM update. Press-to-transcript includes speaking and pauses. WAV encoding and the transcription request are separate backend measurements that can overlap the browser timings. The request duration includes the provider round trip.
+
+To replace the speech recognizer, implement the `Transcriber` interface in `backend/transcription.py` and update `configured_transcriber` to supply the new implementation. The WebSocket sends provider-neutral transcript events and includes `transcription_provider` and `transcription_request_ms` when it calls a provider.
 
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 

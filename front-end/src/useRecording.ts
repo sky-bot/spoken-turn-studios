@@ -22,7 +22,8 @@ export type TurnTiming = {
   startedAt: number
   wavEncodeMs?: number
   transcriptReceivedAt?: number
-  deepgramRequestMs?: number
+  transcriptionRequestMs?: number
+  transcriptionProvider?: string
   transcriptSucceeded?: boolean
 }
 
@@ -96,7 +97,8 @@ export function useRecording(
       setTiming({
         ...audioTiming,
         transcriptReceivedAt: receivedAt,
-        deepgramRequestMs: readDuration(reply.deepgram_request_ms),
+        transcriptionRequestMs: readDuration(reply.transcription_request_ms),
+        transcriptionProvider: typeof reply.transcription_provider === 'string' ? reply.transcription_provider : undefined,
         transcriptSucceeded: succeeded,
       })
       if (succeeded) {

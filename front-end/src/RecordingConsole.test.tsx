@@ -200,11 +200,14 @@ describe('Recording console', () => {
     expect(play).not.toHaveBeenCalled()
     fireEvent.click(playback)
     expect(play).toHaveBeenCalledOnce()
-    reply(JSON.stringify({ type: 'transcript', turn_id: turnId, text: 'Friday at seven.', deepgram_request_ms: 420 }))
+    reply(JSON.stringify({
+      type: 'transcript', turn_id: turnId, text: 'Friday at seven.',
+      transcription_request_ms: 420, transcription_provider: 'Test recognizer',
+    }))
     expect(screen.getByText('Friday at seven.')).toBeTruthy()
     expect(screen.getByText(/Release to transcript/)).toBeTruthy()
     expect(screen.getByText('Transcript UI update')).toBeTruthy()
-    expect(screen.getByText('Deepgram request').nextElementSibling?.textContent).toBe('420 ms')
+    expect(screen.getByText('Test recognizer request').nextElementSibling?.textContent).toBe('420 ms')
 
     fireEvent.keyDown(record, { key: ' ' })
     expect(playback.disabled).toBe(true)

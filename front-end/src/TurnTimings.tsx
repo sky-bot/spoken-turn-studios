@@ -45,15 +45,18 @@ export function TurnTimings({ timing }: { timing: TurnTiming }) {
           </div>
         ))}
       </dl>
-      {(timing.wavEncodeMs !== undefined || timing.deepgramRequestMs !== undefined) && (
+      {(timing.wavEncodeMs !== undefined || timing.transcriptionRequestMs !== undefined) && (
         <>
           <h4>Backend measurements</h4>
           <dl className="timings-list">
             {timing.wavEncodeMs !== undefined && (
               <div><dt>WAV encoding</dt><dd>{milliseconds(timing.wavEncodeMs)}</dd></div>
             )}
-            {timing.deepgramRequestMs !== undefined && (
-              <div><dt>Deepgram request</dt><dd>{milliseconds(timing.deepgramRequestMs)}</dd></div>
+            {timing.transcriptionRequestMs !== undefined && (
+              <div>
+                <dt>{timing.transcriptionProvider ?? 'Transcription provider'} request</dt>
+                <dd>{milliseconds(timing.transcriptionRequestMs)}</dd>
+              </div>
             )}
           </dl>
         </>

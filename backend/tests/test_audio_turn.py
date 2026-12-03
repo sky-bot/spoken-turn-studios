@@ -145,6 +145,7 @@ def test_count_mismatch_rejects_turn_and_allows_restart(client, turn_start):
 
 def test_transcription_does_not_block_the_next_turn(client, turn_start):
     class FakeTranscriber:
+        name = "Test recognizer"
         calls = []
         second_turn = asyncio.Event()
 
@@ -173,7 +174,8 @@ def test_transcription_does_not_block_the_next_turn(client, turn_start):
         replies = [ws.receive_json(), ws.receive_json()]
 
     assert provider.calls == wavs
-    assert all(reply["deepgram_request_ms"] >= 0 for reply in replies)
+    assert all(reply["transcription_request_ms"] >= 0 for reply in replies)
+    assert all(reply["transcription_provider"] == "Test recognizer" for reply in replies)
     assert {reply["turn_id"]: reply["text"] for reply in replies if reply["type"] == "transcript"} == {
         "turn-001": "Friday at seven.",
         "turn-002": "For four, under Priya.",
@@ -182,6 +184,8 @@ def test_transcription_does_not_block_the_next_turn(client, turn_start):
 
 def test_transcription_failure_preserves_playback(client, turn_start):
     class FailingTranscriber:
+        name = "Failing recognizer"
+
         async def transcribe(self, wav):
             raise TranscriptionError("provider details stay on the server")
 
@@ -195,9 +199,10 @@ def test_transcription_failure_preserves_playback(client, turn_start):
         assert ws.receive_json()["type"] == "turn_ended"
         assert ws.receive_bytes().startswith(b"RIFF")
         failure = ws.receive_json()
-        assert failure.pop("deepgram_request_ms") >= 0
+        assert failure.pop("transcription_request_ms") >= 0
         assert failure == {
             "type": "transcription_error", "turn_id": "turn-001", "code": "transcription_failed",
+            "transcription_provider": "Failing recognizer",
         }
         ws.send_json({**turn_start, "turn_id": "turn-002"})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
