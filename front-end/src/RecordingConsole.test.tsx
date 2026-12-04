@@ -99,6 +99,26 @@ describe('Recording console', () => {
     expect(second.close).toHaveBeenCalledOnce()
   })
 
+  it('replaces a corrected read-back and shows confirmation for the matching version', () => {
+    render(<RecordingConsole />)
+    const socket = FakeSocket.instances[0]
+    const reply = (event: object) => act(() => {
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+    })
+
+    reply({ type: 'booking_readback', draft_version: 1, text: 'Friday for six. Is that correct?' })
+    expect(screen.getByText('Friday for six. Is that correct?')).toBeTruthy()
+    reply({ type: 'booking_draft', draft_version: 2 })
+    expect(screen.queryByText('Friday for six. Is that correct?')).toBeNull()
+    reply({ type: 'booking_readback', draft_version: 2, text: 'Friday for four. Is that correct?' })
+    reply({ type: 'booking_confirmation', draft_version: 1, status: 'confirmed' })
+    expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
+    reply({ type: 'booking_confirmation', draft_version: 2, status: 'confirmed' })
+    expect(screen.getByText('Booking draft confirmed.')).toBeTruthy()
+    act(() => { socket.dispatchEvent(new Event('close')) })
+    expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
+  })
+
   it('shows permission denial and leaves a retry available', async () => {
     const getUserMedia = vi.fn().mockRejectedValue(new DOMException('', 'NotAllowedError'))
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
