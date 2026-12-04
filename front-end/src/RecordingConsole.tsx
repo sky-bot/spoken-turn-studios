@@ -106,6 +106,19 @@ export function RecordingConsole() {
               {bookingDraft && <BookingDraftPanel state={bookingDraft} />}
             </div>
           )}
+          <div aria-live="polite">
+            {connection.readback && (
+              <section className="booking-draft" aria-labelledby="booking-readback-title">
+                <h3 id="booking-readback-title">Booking read-back</h3>
+                <p>{connection.readback.text}</p>
+                <p className="hint">
+                  {connection.readback.status === 'pending' && 'Say “Yes” or “No” in a separate recording.'}
+                  {connection.readback.status === 'confirmed' && 'Booking draft confirmed.'}
+                  {connection.readback.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
+                </p>
+              </section>
+            )}
+          </div>
           {timing && <TurnTimings timing={timing} />}
         </section>
       </main>

@@ -49,7 +49,7 @@ The **Booking draft** panel shows the working date, time, party size, and guest 
 
 In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`, the cumulative draft, and `draft_version`. The version starts at zero and increments when the draft changes. Updates are applied in spoken order even if providers finish out of order. If Ollama is unavailable, the server sends `booking_draft_error` and preserves the existing draft.
 
-When all four fields are present, inspect `booking_readback` in the same WebSocket connection. It contains the read-back text and `draft_version`. After you receive it, record a separate turn saying “Yes” or “No.” The backend sends `booking_confirmation` with `status` set to `confirmed` or `declined` for that version. If you correct a detail first, wait for the new read-back before confirming. This step confirms the draft details. The read-back is available as a WebSocket text event and no reservation is created.
+When all four fields are present, the console shows the **Booking read-back**. In DevTools, the corresponding event is `booking_readback`. It contains the read-back text and `draft_version`. After you receive it, record a separate turn saying “Yes” or “No.” The backend sends `booking_confirmation` with `status` set to `confirmed` or `declined` for that version. If you correct a detail first, wait for the new read-back before confirming. The console shows whether the draft was confirmed or declined. Confirmation applies to the draft details and does not create a reservation.
 
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
