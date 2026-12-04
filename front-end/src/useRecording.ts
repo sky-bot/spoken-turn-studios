@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { readBookingDraft, type BookingDraftState } from './bookingDraft'
 import type { CaptureCommand, CaptureMessage, PcmCapture } from './pcmCaptureProtocol'
 
 type RecordingState =
@@ -30,6 +31,7 @@ export type TurnTiming = {
 const chunkMilliseconds = 20
 const finishTimeoutMilliseconds = 5000
 const transcriptTimeoutMilliseconds = 12000
+const draftTimeoutMilliseconds = 32000
 const maxQueuedAudioBytes = 512 * 1024
 
 function readReply(data: unknown) {
@@ -53,22 +55,24 @@ export function useRecording(
   const [state, setState] = useState<RecordingState>({ phase: 'idle' })
   const [wav, setWav] = useState<Blob | null>(null)
   const [transcript, setTranscript] = useState<TranscriptState | null>(null)
+  const [bookingDraft, setBookingDraft] = useState<BookingDraftState | null>(null)
   const [timing, setTiming] = useState<TurnTiming | null>(null)
-  const cancelTranscript = useRef<(() => void) | null>(null)
+  const cancelResults = useRef<(() => void) | null>(null)
   const active = useRef<{ stop: () => void; dispose: () => void; onMicrophoneStopped: () => void } | null>(null)
 
   useEffect(() => () => {
     active.current?.dispose()
-    cancelTranscript.current?.()
+    cancelResults.current?.()
   }, [])
   useEffect(() => {
     if (!microphoneActive) active.current?.onMicrophoneStopped()
   }, [microphoneActive])
 
-  function waitForTranscript(socket: WebSocket, turnId: string, audioTiming: TurnTiming) {
+  function waitForResults(socket: WebSocket, turnId: string, audioTiming: TurnTiming) {
     setTranscript({ phase: 'pending' })
-    const deadline = window.setTimeout(() => {
-      finish({ phase: 'error', message: 'No transcript arrived from the server.' })
+    let awaitingDraft = false
+    let deadline = window.setTimeout(() => {
+      finishTranscript({ phase: 'error', message: 'No transcript arrived from the server.' })
     }, transcriptTimeoutMilliseconds)
 
     function cleanup() {
@@ -76,22 +80,43 @@ export function useRecording(
       socket.removeEventListener('message', onMessage)
       socket.removeEventListener('close', onDisconnect)
       socket.removeEventListener('error', onDisconnect)
-      cancelTranscript.current = null
+      cancelResults.current = null
     }
 
-    function finish(result: TranscriptState) {
+    function finishTranscript(result: TranscriptState) {
       cleanup()
       setTranscript(result)
     }
 
+    function finishDraft(result: BookingDraftState) {
+      cleanup()
+      setBookingDraft(result)
+    }
+
     function onDisconnect() {
-      finish({ phase: 'error', message: 'The connection closed before the transcript arrived.' })
+      if (awaitingDraft) {
+        finishDraft({ phase: 'error', message: 'The connection closed before the booking draft arrived.' })
+      } else {
+        finishTranscript({ phase: 'error', message: 'The connection closed before the transcript arrived.' })
+      }
     }
 
     function onMessage({ data }: MessageEvent) {
       const receivedAt = performance.now()
       const reply = readReply(data)
       if (reply?.turn_id !== turnId) return
+      if (awaitingDraft) {
+        if (reply.type === 'booking_draft') {
+          const draft = readBookingDraft(reply.draft)
+          finishDraft(draft
+            ? { phase: 'received', draft }
+            : { phase: 'error', message: 'The server returned an invalid booking draft.' })
+        } else if (reply.type === 'booking_draft_error') {
+          finishDraft({ phase: 'error', message: 'The server could not extract reservation details.' })
+        }
+        return
+      }
+
       const succeeded = reply.type === 'transcript' && typeof reply.text === 'string'
       if (!succeeded && reply.type !== 'transcription_error') return
       setTiming({
@@ -102,13 +127,24 @@ export function useRecording(
         transcriptSucceeded: succeeded,
       })
       if (succeeded) {
-        finish({ phase: 'received', text: reply.text.trim() })
+        const text = reply.text.trim()
+        if (!text) {
+          finishTranscript({ phase: 'received', text })
+          return
+        }
+        setTranscript({ phase: 'received', text })
+        setBookingDraft({ phase: 'pending' })
+        awaitingDraft = true
+        window.clearTimeout(deadline)
+        deadline = window.setTimeout(() => {
+          finishDraft({ phase: 'error', message: 'No booking draft arrived from the server.' })
+        }, draftTimeoutMilliseconds)
       } else if (reply.type === 'transcription_error') {
-        finish({ phase: 'error', message: 'The server could not transcribe this recording.' })
+        finishTranscript({ phase: 'error', message: 'The server could not transcribe this recording.' })
       }
     }
 
-    cancelTranscript.current = cleanup
+    cancelResults.current = cleanup
     socket.addEventListener('message', onMessage)
     socket.addEventListener('close', onDisconnect)
     socket.addEventListener('error', onDisconnect)
@@ -119,8 +155,9 @@ export function useRecording(
     const capture = captureRef.current
     if (active.current || !capture || connection?.readyState !== WebSocket.OPEN) return false
 
-    cancelTranscript.current?.()
+    cancelResults.current?.()
     setTranscript(null)
+    setBookingDraft(null)
     setTiming(null)
     const socket = connection
     const { port, sampleRate } = capture
@@ -176,7 +213,7 @@ export function useRecording(
         setWav(new Blob([data], { type: 'audio/wav' }))
         setState({ phase: 'received', bytes: pcmBytes })
         setTiming(audioTiming)
-        waitForTranscript(socket, turnId, audioTiming)
+        waitForResults(socket, turnId, audioTiming)
         return
       }
       const reply = readReply(data)
@@ -259,5 +296,5 @@ export function useRecording(
     active.current?.stop()
   }
 
-  return { state, wav, transcript, timing, start, stop }
+  return { state, wav, transcript, bookingDraft, timing, start, stop }
 }

@@ -41,6 +41,14 @@ If the console acknowledges the PCM byte count and playback stays unavailable, c
 
 To replace the speech recognizer, implement the `Transcriber` interface in `backend/transcription.py` and update `configured_transcriber` to supply the new implementation. The WebSocket sends provider-neutral transcript events and includes `transcription_provider` and `transcription_request_ms` when it calls a provider.
 
+### Booking draft extraction
+
+With transcription enabled, run Ollama locally and make `qwen3:4b-instruct` available with `ollama pull qwen3:4b-instruct` if needed. FastAPI sends each nonempty completed transcript to Ollama. You can override `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) and `OLLAMA_MODEL` in the backend environment or `backend/.env`.
+
+The **Booking draft** panel shows the date, time, party size, and guest name for the latest completed turn. Dates and times keep the caller’s wording, so “Friday at seven” shows the time as **Missing**. Try “Friday at seven p.m., for four, actually six, under Priya” to check that the draft reflects the correction. The draft is specific to that turn.
+
+In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`. If Ollama is unavailable, the server sends `booking_draft_error` and the console still displays the transcript and offers WAV playback.
+
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
 ## Run tests
