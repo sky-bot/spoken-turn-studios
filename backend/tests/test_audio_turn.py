@@ -15,7 +15,6 @@ from transcription import TranscriptionError
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     with TestClient(app) as client:
         app.state.booking_extractor = None
         yield client
