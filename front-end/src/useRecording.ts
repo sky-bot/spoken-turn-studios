@@ -31,7 +31,8 @@ export type TurnTiming = {
 const chunkMilliseconds = 20
 const finishTimeoutMilliseconds = 5000
 const transcriptTimeoutMilliseconds = 12000
-const draftTimeoutMilliseconds = 32000
+// An earlier turn can still be transcribing (10 s) and extracting (30 s).
+const draftTimeoutMilliseconds = 42000
 const maxQueuedAudioBytes = 512 * 1024
 
 function readReply(data: unknown) {

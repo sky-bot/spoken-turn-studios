@@ -4,7 +4,7 @@ import json
 import httpx2
 import pytest
 
-from booking_draft import BookingDraft, BookingExtractionError, OllamaBookingExtractor
+from booking_draft import BookingDraft, BookingDraftSession, BookingExtractionError, BookingUpdate, OllamaBookingExtractor
 
 
 @pytest.mark.parametrize(
@@ -36,9 +36,12 @@ def test_ollama_uses_schema_and_validates_response(party_size):
         assert body["model"] == "qwen3:4b-instruct"
         assert body["messages"][0]["role"] == "system"
         assert body["messages"][1] == {"role": "user", "content": transcript}
-        assert body["format"] == BookingDraft.model_json_schema()
+        assert body["format"] == BookingUpdate.model_json_schema()
         assert body["stream"] is False
-        content = json.dumps({"date": "Friday", "time": "seven p.m.", "party_size": party_size, "guest_name": "Priya"})
+        content = json.dumps({
+            "date": "Friday", "time": "seven p.m.", "party_size": party_size,
+            "guest_name": "Priya", "unclear_fields": [],
+        })
         return httpx2.Response(200, json={"message": {"content": content}})
 
     async def extract():
@@ -50,3 +53,18 @@ def test_ollama_uses_schema_and_validates_response(party_size):
     else:
         with pytest.raises(BookingExtractionError):
             asyncio.run(extract())
+
+
+def test_version_changes_only_when_the_draft_changes():
+    session = BookingDraftSession()
+    proposed = BookingUpdate(date=None, time="7 PM", party_size=None, guest_name=None, unclear_fields=[])
+    session.apply(proposed, "At 7 PM.")
+    session.apply(proposed, "At 7 PM.")
+    session.apply(proposed, "Thank you.")
+    assert session.version == 1
+    assert session.draft.time == "7 PM"
+
+    correction = proposed.model_copy(update={"time": None, "unclear_fields": ["time"]})
+    session.apply(correction, "Change the time to eight.")
+    assert session.version == 2
+    assert session.draft.time is None
