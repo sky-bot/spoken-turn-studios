@@ -5,14 +5,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from audio_turn import AudioTurnSession, CompletedTurn
+from booking_draft import BookingExtractionError, BookingExtractor, configured_booking_extractor
 from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with configured_transcriber() as transcriber:
+    async with configured_transcriber() as transcriber, configured_booking_extractor() as booking_extractor:
         app.state.transcriber = transcriber
+        app.state.booking_extractor = booking_extractor
         yield
 
 
@@ -29,11 +31,29 @@ async def audio_turn(websocket: WebSocket) -> None:
     await websocket.accept()
     session = AudioTurnSession()
     transcriber: Transcriber | None = websocket.app.state.transcriber
+    booking_extractor: BookingExtractor | None = websocket.app.state.booking_extractor
     send_lock = asyncio.Lock()
     pending: set[asyncio.Task[None]] = set()
 
+    async def send_booking_draft(extractor: BookingExtractor, turn_id: str, transcript: str):
+        try:
+            async with asyncio.timeout(30):
+                draft = await extractor.extract(transcript)
+            fields = draft.grounded_in(transcript).model_dump()
+            result = {
+                "type": "booking_draft",
+                "turn_id": turn_id,
+                "draft": fields,
+                "missing_fields": [field for field, value in fields.items() if value is None],
+            }
+        except (BookingExtractionError, TimeoutError):
+            result = {"type": "booking_draft_error", "turn_id": turn_id, "code": "booking_extraction_failed"}
+        async with send_lock:
+            await websocket.send_json(result)
+
     async def send_transcript(provider: Transcriber, turn_id: str, wav: bytes, has_samples: bool):
         started = time.perf_counter()
+        text = ""
         result: dict[str, str | float]
         try:
             async with asyncio.timeout(10):
@@ -48,6 +68,8 @@ async def audio_turn(websocket: WebSocket) -> None:
         try:
             async with send_lock:
                 await websocket.send_json(result)
+            if text.strip() and booking_extractor is not None:
+                await send_booking_draft(booking_extractor, turn_id, text)
         except WebSocketDisconnect:
             return
 

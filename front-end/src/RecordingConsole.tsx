@@ -1,3 +1,4 @@
+import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
 import { useRecording } from './useRecording'
@@ -8,7 +9,7 @@ export function RecordingConsole() {
   const connection = useBackendConnection()
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
-  const { state, transcript, timing } = recording
+  const { state, transcript, bookingDraft, timing } = recording
   const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
 
   return (
@@ -90,15 +91,20 @@ export function RecordingConsole() {
               <RecordingPlayback wav={recording.wav} busy={state.phase === 'recording' || finishing} />
             </div>
           </div>
-          {transcript && (
-            <section className="transcript" aria-labelledby="transcript-title">
-              <h3 id="transcript-title">Transcript</h3>
-              <p aria-live="polite">
-                {transcript.phase === 'pending' && 'Transcribing…'}
-                {transcript.phase === 'received' && (transcript.text || 'No speech detected.')}
-                {transcript.phase === 'error' && transcript.message}
-              </p>
-            </section>
+          {(transcript || bookingDraft) && (
+            <div className={bookingDraft ? 'turn-results has-draft' : 'turn-results'}>
+              {transcript && (
+                <section className="transcript" aria-labelledby="transcript-title">
+                  <h3 id="transcript-title">Transcript</h3>
+                  <p aria-live="polite">
+                    {transcript.phase === 'pending' && 'Transcribing…'}
+                    {transcript.phase === 'received' && (transcript.text || 'No speech detected.')}
+                    {transcript.phase === 'error' && transcript.message}
+                  </p>
+                </section>
+              )}
+              {bookingDraft && <BookingDraftPanel state={bookingDraft} />}
+            </div>
           )}
           {timing && <TurnTimings timing={timing} />}
         </section>

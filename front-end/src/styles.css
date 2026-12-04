@@ -180,12 +180,26 @@ h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 .recording-state { margin: 1rem 0 .9rem; font-weight: 600; }
 .hint { margin: 0; max-width: 24rem; color: #536176; font-size: .875rem; line-height: 1.5; }
 .controls { display: flex; flex-wrap: wrap; gap: .6rem; }
-.transcript, .turn-timings {
+.transcript, .booking-draft, .turn-timings {
   padding: 1.15rem clamp(1rem, 4vw, 1.75rem);
   border-top: 1px solid #e4ebf4;
 }
-.transcript h3, .turn-timings h3 { margin: 0; font-size: .875rem; }
+.transcript h3, .booking-draft h3, .turn-timings h3 { margin: 0; font-size: .875rem; }
 .transcript p { margin: .5rem 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.booking-draft .hint { margin-top: .5rem; }
+.booking-fields { margin: .55rem 0 0; font-size: .875rem; }
+.booking-fields > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 2fr) minmax(0, 3fr);
+  gap: .5rem;
+  padding: .25rem 0;
+}
+.booking-fields dt, .missing-field { color: #536176; }
+.booking-fields dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 48rem) {
+  .turn-results.has-draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .booking-draft { border-left: 1px solid #e4ebf4; }
+}
 .timings-summary { margin: .6rem 0 0; font-size: .875rem; }
 .timings-list { margin: .65rem 0 0; font-size: .875rem; }
 .timings-list > div { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; }

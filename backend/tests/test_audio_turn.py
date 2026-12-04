@@ -6,6 +6,7 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 
+from booking_draft import BookingDraft, BookingExtractionError
 from main import app
 from transcription import TranscriptionError
 
@@ -14,6 +15,7 @@ from transcription import TranscriptionError
 def client(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
     with TestClient(app) as client:
+        app.state.booking_extractor = None
         yield client
 
 
@@ -180,6 +182,46 @@ def test_transcription_does_not_block_the_next_turn(client, turn_start):
         "turn-001": "Friday at seven.",
         "turn-002": "For four, under Priya.",
     }
+
+
+@pytest.mark.parametrize("extraction_fails", [False, True])
+def test_reservation_draft_follows_the_transcript(client, turn_start, extraction_fails):
+    class FakeTranscriber:
+        name = "Test recognizer"
+
+        async def transcribe(self, wav):
+            return "Friday at seven, for four, under Priya."
+
+    class FakeExtractor:
+        async def extract(self, transcript):
+            assert transcript == "Friday at seven, for four, under Priya."
+            if extraction_fails:
+                raise BookingExtractionError("provider failure")
+            return BookingDraft(date="Friday", time="seven", party_size=4, guest_name="Priya")
+
+    app.state.transcriber = FakeTranscriber()
+    app.state.booking_extractor = FakeExtractor()
+
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": "turn-001", "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        assert ws.receive_json()["type"] == "transcript"
+        message = ws.receive_json()
+        if extraction_fails:
+            assert message == {
+                "type": "booking_draft_error", "turn_id": "turn-001", "code": "booking_extraction_failed",
+            }
+        else:
+            assert message == {
+                "type": "booking_draft",
+                "turn_id": "turn-001",
+                "draft": {"date": "Friday", "time": None, "party_size": 4, "guest_name": "Priya"},
+                "missing_fields": ["time"],
+            }
 
 
 def test_transcription_failure_preserves_playback(client, turn_start):
