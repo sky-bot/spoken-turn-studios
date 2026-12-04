@@ -100,23 +100,32 @@ describe('Recording console', () => {
   })
 
   it('replaces a corrected read-back and shows confirmation for the matching version', () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
     render(<RecordingConsole />)
     const socket = FakeSocket.instances[0]
     const reply = (event: object) => act(() => {
       socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
     })
 
-    reply({ type: 'booking_readback', draft_version: 1, text: 'Friday for six. Is that correct?' })
+    reply({ type: 'booking_readback', turn_id: 'first', draft_version: 1, text: 'Friday for six. Is that correct?' })
+    reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 1, mp3_base64: 'SUQz' })
+    expect(screen.getByLabelText('Booking read-back audio').hasAttribute('autoplay')).toBe(true)
     expect(screen.getByText('Friday for six. Is that correct?')).toBeTruthy()
     reply({ type: 'booking_draft', draft_version: 2 })
     expect(screen.queryByText('Friday for six. Is that correct?')).toBeNull()
-    reply({ type: 'booking_readback', draft_version: 2, text: 'Friday for four. Is that correct?' })
+    expect(pause).toHaveBeenCalledOnce()
+    reply({ type: 'booking_readback', turn_id: 'correction', draft_version: 2, text: 'Friday for four. Is that correct?' })
+    reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 2, mp3_base64: 'SUQz' })
+    expect(screen.queryByLabelText('Booking read-back audio')).toBeNull()
+    reply({ type: 'booking_readback_audio_error', turn_id: 'correction', draft_version: 2 })
+    expect(screen.getByText('Read-back audio is unavailable.')).toBeTruthy()
     reply({ type: 'booking_confirmation', draft_version: 1, status: 'confirmed' })
     expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
     reply({ type: 'booking_confirmation', draft_version: 2, status: 'confirmed' })
     expect(screen.getByText('Booking draft confirmed.')).toBeTruthy()
     act(() => { socket.dispatchEvent(new Event('close')) })
     expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
+    pause.mockRestore()
   })
 
   it('shows permission denial and leaves a retry available', async () => {

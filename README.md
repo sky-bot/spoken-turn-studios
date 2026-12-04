@@ -51,6 +51,10 @@ In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same 
 
 When all four fields are present, the console shows the **Booking read-back**. In DevTools, the corresponding event is `booking_readback`. It contains the read-back text and `draft_version`. After you receive it, record a separate turn saying “Yes” or “No.” The backend sends `booking_confirmation` with `status` set to `confirmed` or `declined` for that version. If you correct a detail first, wait for the new read-back before confirming. The console shows whether the draft was confirmed or declined. Confirmation applies to the draft details and does not create a reservation.
 
+#### Spoken read-back
+
+To enable speech, set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in `backend/.env` and restart FastAPI. ElevenLabs receives the read-back text, including the guest name. The text appears immediately, and the console plays the generated MP3 when it arrives. If the browser blocks autoplay, use the audio controls under **Booking read-back**. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
+
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
 ## Run tests

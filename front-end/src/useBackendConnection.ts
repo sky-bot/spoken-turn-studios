@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 type ConnectionStatus = 'Connecting' | 'Connected' | 'Disconnected' | 'Connection failed'
 type BookingReadback = {
   version: number
+  turnId: string
   text: string
   status: 'pending' | 'confirmed' | 'declined'
+  audio?: { phase: 'ready'; src: string } | { phase: 'error' }
 }
 
 export function useBackendConnection() {
@@ -51,7 +53,18 @@ export function useBackendConnection() {
       if (reply.type === 'booking_draft') {
         setReadback((current) => current?.version === version ? current : null)
       } else if (reply.type === 'booking_readback' && typeof reply.text === 'string' && reply.text.trim()) {
-        setReadback({ version, text: reply.text, status: 'pending' })
+        if (typeof reply.turn_id !== 'string') return
+        setReadback({ version, turnId: reply.turn_id, text: reply.text, status: 'pending' })
+      } else if (reply.type === 'booking_readback_audio' || reply.type === 'booking_readback_audio_error') {
+        const audio: BookingReadback['audio'] = reply.type === 'booking_readback_audio'
+          ? typeof reply.mp3_base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(reply.mp3_base64)
+            ? { phase: 'ready', src: `data:audio/mpeg;base64,${reply.mp3_base64}` }
+            : { phase: 'error' }
+          : { phase: 'error' }
+        setReadback((current) => current?.version === version &&
+          current.turnId === reply.turn_id && current.status === 'pending'
+          ? { ...current, audio }
+          : current)
       } else if (reply.type === 'booking_confirmation' && (reply.status === 'confirmed' || reply.status === 'declined')) {
         setReadback((current) => current?.version === version ? { ...current, status: reply.status } : current)
       }

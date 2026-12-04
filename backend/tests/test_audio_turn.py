@@ -8,12 +8,14 @@ from fastapi.testclient import TestClient
 
 from booking_draft import BookingExtractionError, BookingUpdate
 from main import app
+from speech_synthesis import SynthesisError
 from transcription import TranscriptionError
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     with TestClient(app) as client:
         app.state.booking_extractor = None
         yield client
@@ -300,7 +302,8 @@ def test_booking_draft_applies_turns_in_order_and_preserves_fields_on_failure(cl
         assert fresh["draft"] == {"date": None, "time": None, "party_size": 2, "guest_name": None}
 
 
-def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start):
+@pytest.mark.parametrize("synthesis_fails", [False, True])
+def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, synthesis_fails):
     class FakeTranscriber:
         name = "Test recognizer"
         texts = iter((
@@ -332,6 +335,15 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start):
     app.state.transcriber = recognizer
     app.state.booking_extractor = FakeExtractor()
 
+    class FakeSynthesizer:
+        async def synthesize_mp3(self, text):
+            assert text == "Friday at 7 PM for 6 guests, under Akash. Is that correct?"
+            if synthesis_fails:
+                raise SynthesisError("test failure")
+            return b"ID3"
+
+    app.state.synthesizer = FakeSynthesizer()
+
     def complete_turn(ws, turn_id):
         ws.send_json({**turn_start, "turn_id": turn_id})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": turn_id}
@@ -349,6 +361,14 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start):
             "type": "booking_readback", "turn_id": "first", "draft_version": 1,
             "text": "Friday at 7 PM for 6 guests, under Akash. Is that correct?",
         }
+        audio = ws.receive_json()
+        assert audio["draft_version"] == 1
+        assert audio["turn_id"] == "first"
+        if synthesis_fails:
+            assert audio["type"] == "booking_readback_audio_error"
+        else:
+            assert audio["type"] == "booking_readback_audio"
+            assert audio["mp3_base64"] == "SUQz"
         complete_turn(ws, "correction")
         complete_turn(ws, "early-yes")
         assert ws.receive_json()["draft"]["party_size"] == 4
