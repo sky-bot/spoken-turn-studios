@@ -43,11 +43,13 @@ To replace the speech recognizer, implement the `Transcriber` interface in `back
 
 ### Booking draft extraction
 
-With transcription enabled, run Ollama locally and make `qwen3:4b-instruct` available with `ollama pull qwen3:4b-instruct` if needed. FastAPI sends each nonempty completed transcript to Ollama. You can override `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) and `OLLAMA_MODEL` in the backend environment or `backend/.env`.
+With transcription enabled, run Ollama locally and make `qwen3:4b-instruct` available with `ollama pull qwen3:4b-instruct` if needed. FastAPI sends completed transcripts with reservation details to Ollama and handles standalone confirmations directly. You can override `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) and `OLLAMA_MODEL` in the backend environment or `backend/.env`.
 
-The **Booking draft** panel shows the date, time, party size, and guest name for the latest completed turn. Dates and times keep the caller’s wording, so “Friday at seven” shows the time as **Missing**. Try “Friday at seven p.m., for four, actually six, under Priya” to check that the draft reflects the correction. The draft is specific to that turn.
+The **Booking draft** panel shows the working date, time, party size, and guest name for the current WebSocket connection. Try three turns: “Friday at 7 p.m.,” “For six, under Akash,” then “Actually, make that four.” The draft should keep Friday, 7 p.m., and Akash while changing the party size to four. An unclear correction such as “Change the time to eight” marks that field as **Missing**. Reconnecting starts a new draft.
 
-In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`. If Ollama is unavailable, the server sends `booking_draft_error` and the console still displays the transcript and offers WAV playback.
+In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`, the cumulative draft, and `draft_version`. The version starts at zero and increments when the draft changes. Updates are applied in spoken order even if providers finish out of order. If Ollama is unavailable, the server sends `booking_draft_error` and preserves the existing draft.
+
+When all four fields are present, the console shows the **Booking read-back**. In DevTools, the corresponding event is `booking_readback`. It contains the read-back text and `draft_version`. After you receive it, record a separate turn saying “Yes” or “No.” The backend sends `booking_confirmation` with `status` set to `confirmed` or `declined` for that version. If you correct a detail first, wait for the new read-back before confirming. The console shows whether the draft was confirmed or declined. Confirmation applies to the draft details and does not create a reservation.
 
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
