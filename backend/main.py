@@ -1,20 +1,28 @@
 import asyncio
+import base64
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from audio_turn import AudioTurnSession, CompletedTurn
-from booking_draft import BookingExtractionError, BookingExtractor, configured_booking_extractor
+from booking_confirmation import BookingConfirmation, BookingReadback, confirmation_decision
+from booking_draft import BookingDraftSession, BookingExtractionError, BookingExtractor, configured_booking_extractor
+from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
 from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with configured_transcriber() as transcriber, configured_booking_extractor() as booking_extractor:
+    async with (
+        configured_transcriber() as transcriber,
+        configured_booking_extractor() as booking_extractor,
+        configured_synthesizer() as synthesizer,
+    ):
         app.state.transcriber = transcriber
         app.state.booking_extractor = booking_extractor
+        app.state.synthesizer = synthesizer
         yield
 
 
@@ -30,28 +38,109 @@ def health() -> dict[str, str]:
 async def audio_turn(websocket: WebSocket) -> None:
     await websocket.accept()
     session = AudioTurnSession()
+    draft_session = BookingDraftSession()
+    confirmation = BookingConfirmation()
     transcriber: Transcriber | None = websocket.app.state.transcriber
     booking_extractor: BookingExtractor | None = websocket.app.state.booking_extractor
+    synthesizer: SpeechSynthesizer | None = getattr(websocket.app.state, "synthesizer", None)
     send_lock = asyncio.Lock()
     pending: set[asyncio.Task[None]] = set()
+    previous_draft_turn: asyncio.Task[None] | None = None
+    readback_at_start: BookingReadback | None = None
+    latest_turn_id: str | None = None
+    speech_task: asyncio.Task[None] | None = None
 
-    async def send_booking_draft(extractor: BookingExtractor, turn_id: str, transcript: str):
+    async def send_readback_audio(provider: SpeechSynthesizer, turn_id: str, readback: BookingReadback) -> None:
         try:
-            async with asyncio.timeout(30):
-                draft = await extractor.extract(transcript)
-            fields = draft.grounded_in(transcript).model_dump()
-            result = {
+            async with asyncio.timeout(10):
+                audio = await provider.synthesize_mp3(readback.text)
+            result = {"type": "booking_readback_audio", "mp3_base64": base64.b64encode(audio).decode("ascii")}
+        except (SynthesisError, TimeoutError):
+            result = {"type": "booking_readback_audio_error"}
+
+        async with send_lock:
+            if confirmation.pending is readback and latest_turn_id == turn_id:
+                try:
+                    await websocket.send_json({**result, "turn_id": turn_id, "draft_version": readback.version})
+                except WebSocketDisconnect:
+                    return
+
+    async def send_booking_draft(
+        extractor: BookingExtractor,
+        turn_id: str,
+        transcript: str,
+        previous_turn: asyncio.Task[None] | None,
+        turn_readback: BookingReadback | None,
+    ):
+        nonlocal speech_task
+        if not transcript.strip():
+            if previous_turn is not None:
+                await previous_turn
+            return
+
+        decision = confirmation_decision(transcript)
+        update = None
+        if decision is None:
+            try:
+                async with asyncio.timeout(30):
+                    update = await extractor.extract(transcript)
+            except (BookingExtractionError, TimeoutError):
+                pass
+
+        # Provider requests can overlap. Draft changes follow the order of completed turns.
+        if previous_turn is not None:
+            await previous_turn
+
+        async with send_lock:
+            if decision is None:
+                confirmation.pending = None
+                if update is None:
+                    await websocket.send_json({
+                        "type": "booking_draft_error", "turn_id": turn_id, "code": "booking_extraction_failed",
+                    })
+                    return
+                draft_session.apply(update, transcript)
+
+            version = draft_session.version
+            answered = decision is not None and confirmation.answer(turn_readback, version, decision)
+            fields = draft_session.draft.model_dump()
+            await websocket.send_json({
                 "type": "booking_draft",
                 "turn_id": turn_id,
                 "draft": fields,
                 "missing_fields": [field for field, value in fields.items() if value is None],
-            }
-        except (BookingExtractionError, TimeoutError):
-            result = {"type": "booking_draft_error", "turn_id": turn_id, "code": "booking_extraction_failed"}
-        async with send_lock:
-            await websocket.send_json(result)
+                "draft_version": version,
+            })
+            if answered:
+                await websocket.send_json({
+                    "type": "booking_confirmation",
+                    "turn_id": turn_id,
+                    "draft_version": version,
+                    "status": decision,
+                })
+                return
 
-    async def send_transcript(provider: Transcriber, turn_id: str, wav: bytes, has_samples: bool):
+            readback = confirmation.offer(draft_session.draft, version)
+            if readback is not None:
+                await websocket.send_json({
+                    "type": "booking_readback",
+                    "turn_id": turn_id,
+                    "draft_version": readback.version,
+                    "text": readback.text,
+                })
+                if synthesizer is not None and latest_turn_id == turn_id:
+                    speech_task = asyncio.create_task(send_readback_audio(synthesizer, turn_id, readback))
+                    pending.add(speech_task)
+                    speech_task.add_done_callback(pending.discard)
+
+    async def send_transcript(
+        provider: Transcriber,
+        turn_id: str,
+        wav: bytes,
+        has_samples: bool,
+        previous_turn: asyncio.Task[None] | None,
+        turn_readback: BookingReadback | None,
+    ):
         started = time.perf_counter()
         text = ""
         result: dict[str, str | float]
@@ -68,8 +157,8 @@ async def audio_turn(websocket: WebSocket) -> None:
         try:
             async with send_lock:
                 await websocket.send_json(result)
-            if text.strip() and booking_extractor is not None:
-                await send_booking_draft(booking_extractor, turn_id, text)
+            if booking_extractor is not None:
+                await send_booking_draft(booking_extractor, turn_id, text, previous_turn, turn_readback)
         except WebSocketDisconnect:
             return
 
@@ -99,12 +188,22 @@ async def audio_turn(websocket: WebSocket) -> None:
                     await websocket.send_bytes(wav)
                 if transcriber is not None:
                     task = asyncio.create_task(
-                        send_transcript(transcriber, response.turn_id, wav, bool(response.pcm))
+                        send_transcript(
+                            transcriber, response.turn_id, wav, bool(response.pcm),
+                            previous_draft_turn, readback_at_start,
+                        )
                     )
+                    if booking_extractor is not None:
+                        previous_draft_turn = task
                     pending.add(task)
                     task.add_done_callback(pending.discard)
             elif response is not None:
                 async with send_lock:
+                    if response["type"] == "turn_started":
+                        readback_at_start = confirmation.pending
+                        latest_turn_id = response["turn_id"]
+                        if speech_task is not None:
+                            speech_task.cancel()
                     await websocket.send_json(response)
     except WebSocketDisconnect:
         return

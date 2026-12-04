@@ -1,3 +1,4 @@
+import { useCallback, useRef, useState } from 'react'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
@@ -11,6 +12,26 @@ export function RecordingConsole() {
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, bookingDraft, timing } = recording
   const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
+  const busy = state.phase === 'recording' || finishing
+  const readbackPlayer = useRef<HTMLAudioElement | null>(null)
+  const [interruptedReadbackId, setInterruptedReadbackId] = useState<string>()
+  const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
+    readbackPlayer.current = player
+    return () => {
+      player?.pause()
+      readbackPlayer.current = null
+    }
+  }, [])
+
+  function startRecording() {
+    const player = readbackPlayer.current
+    if (player) {
+      player.autoplay = false
+      player.pause()
+    }
+    setInterruptedReadbackId(connection.readback?.turnId)
+    return recording.start()
+  }
 
   return (
     <div className="studio">
@@ -66,7 +87,7 @@ export function RecordingConsole() {
                 aria-describedby="push-to-talk-help"
                 disabled={connection.status !== 'Connected' || microphone.status !== 'active' || finishing}
                 onPointerDown={(event) => {
-                  if (event.button === 0 && event.isPrimary !== false && recording.start()) {
+                  if (event.button === 0 && event.isPrimary !== false && startRecording()) {
                     event.currentTarget.setPointerCapture(event.pointerId)
                   }
                 }}
@@ -81,14 +102,14 @@ export function RecordingConsole() {
                 onKeyDown={(event) => {
                   if (event.key !== ' ') return
                   event.preventDefault()
-                  if (!event.repeat) recording.start()
+                  if (!event.repeat) startRecording()
                 }}
                 onKeyUp={(event) => {
                   if (event.key === ' ') recording.stop()
                 }}
                 onBlur={recording.stop}
               >Push to talk</button>
-              <RecordingPlayback wav={recording.wav} busy={state.phase === 'recording' || finishing} />
+              <RecordingPlayback wav={recording.wav} busy={busy} />
             </div>
           </div>
           {(transcript || bookingDraft) && (
@@ -106,6 +127,32 @@ export function RecordingConsole() {
               {bookingDraft && <BookingDraftPanel state={bookingDraft} />}
             </div>
           )}
+          <div aria-live="polite">
+            {connection.readback && (
+              <section className="booking-draft" aria-labelledby="booking-readback-title">
+                <h3 id="booking-readback-title">Booking read-back</h3>
+                <p>{connection.readback.text}</p>
+                {connection.readback.status === 'pending' && connection.readback.audio?.phase === 'ready' && (
+                  <audio
+                    key={connection.readback.turnId}
+                    aria-label="Booking read-back audio"
+                    ref={attachReadbackPlayer}
+                    src={connection.readback.audio.src}
+                    controls={!busy}
+                    autoPlay={!busy && interruptedReadbackId !== connection.readback.turnId}
+                  />
+                )}
+                {connection.readback.status === 'pending' && connection.readback.audio?.phase === 'error' && (
+                  <p className="hint">Read-back audio is unavailable.</p>
+                )}
+                <p className="hint">
+                  {connection.readback.status === 'pending' && 'Say “Yes” or “No” in a separate recording.'}
+                  {connection.readback.status === 'confirmed' && 'Booking draft confirmed.'}
+                  {connection.readback.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
+                </p>
+              </section>
+            )}
+          </div>
           {timing && <TurnTimings timing={timing} />}
         </section>
       </main>
