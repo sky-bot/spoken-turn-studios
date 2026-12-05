@@ -2,22 +2,35 @@ import asyncio
 import struct
 import wave
 from io import BytesIO
+from time import time
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from accounts import SESSION_COOKIE, token_hash
 from booking_draft import BookingExtractionError, BookingUpdate
+from database import Account, AccountSession
 from main import app
 from speech_synthesis import SynthesisError
 from transcription import TranscriptionError
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
+def client(account_database):
     with TestClient(app) as client:
         app.state.booking_extractor = None
+        account_id = uuid4()
+        token = str(uuid4())
+        with app.state.account_sessions() as session:
+            session.add(Account(
+                id=account_id, username="Tester", username_key="tester", email="guest@example.com",
+                password_hash="unused",
+            ))
+            session.flush()
+            session.add(AccountSession(token_hash=token_hash(token), account_id=account_id, expires_at=int(time()) + 3600))
+            session.commit()
+        client.cookies.set(SESSION_COOKIE, token)
         yield client
 
 
