@@ -13,8 +13,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, insert, literal, select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
 from database import Account, AccountSession, EmailVerification
@@ -23,6 +24,7 @@ SESSION_COOKIE = "spoken_turn_session"
 SESSION_SECONDS = 8 * 60 * 60
 VERIFICATION_SECONDS = 60 * 60
 RESEND_SECONDS = 60
+RESEND_WAIT_MESSAGE = "Wait a minute before requesting another verification email."
 
 
 def origin_allowed(connection: HTTPConnection) -> bool:
@@ -111,7 +113,7 @@ def account_view(account: Account) -> AccountView:
     )
 
 
-def set_session(session, account: Account, request: Request, response: Response) -> None:
+def set_session(session: Session, account: Account, request: Request, response: Response) -> None:
     now = int(time())
     previous = request.cookies.get(SESSION_COOKIE)
     if previous:
@@ -229,16 +231,34 @@ def resend_verification(request: Request) -> None:
     token = secrets.token_urlsafe(32)
     now = int(time())
     with request.app.state.account_sessions() as session:
+        digest = token_hash(token)
+        expires_at = now + VERIFICATION_SECONDS
         result = session.execute(
             update(EmailVerification).where(
                 EmailVerification.account_id == account.id,
                 EmailVerification.expires_at <= now + VERIFICATION_SECONDS - RESEND_SECONDS,
-            ).values(token_hash=token_hash(token), expires_at=now + VERIFICATION_SECONDS)
+            ).values(token_hash=digest, expires_at=expires_at)
         )
         if not result.rowcount:
-            if session.get(Account, account.id).email_verified_at is not None:
+            if session.get(EmailVerification, account.id) is not None:
+                raise HTTPException(status_code=429, detail=RESEND_WAIT_MESSAGE)
+            # Accounts created before email verification have no token row yet.
+            try:
+                account_id = session.scalar(
+                    insert(EmailVerification).from_select(
+                        ["account_id", "token_hash", "expires_at"],
+                        select(Account.id, literal(digest), literal(expires_at)).where(
+                            Account.id == account.id, Account.email_verified_at.is_(None),
+                        ),
+                    ).returning(EmailVerification.account_id)
+                )
+            except IntegrityError:
+                session.rollback()
+                if session.get(EmailVerification, account.id) is not None:
+                    raise HTTPException(status_code=429, detail=RESEND_WAIT_MESSAGE) from None
+                raise
+            if account_id is None:
                 return
-            raise HTTPException(status_code=429, detail="Wait a minute before requesting another verification email.")
         session.commit()
     if not deliver_verification(request, account, token):
         raise HTTPException(status_code=503, detail="Verification email is temporarily unavailable. Try again.")

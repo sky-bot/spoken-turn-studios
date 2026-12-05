@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import re
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
@@ -115,3 +115,18 @@ def test_untrusted_origin_cannot_submit_signin(account_database):
         response = client.post("/auth/signup", json=SIGNUP, headers={"Origin": "https://unrelated.example"})
         assert response.status_code == 403
         assert not list(account_database.glob("*.eml"))
+
+
+def test_account_created_before_verification_can_request_its_first_link(account_database):
+    with configured_sessions() as sessions, sessions() as session:
+        session.add(Account(
+            id=uuid4(), username="Akash", email=SIGNUP["email"].casefold(),
+            password_hash=PasswordHasher().hash(SIGNUP["password"]),
+        ))
+        session.commit()
+    with TestClient(app) as client:
+        assert client.post("/auth/login", json=SIGNUP).status_code == 200
+        assert client.post("/auth/resend-verification").status_code == 204
+        token, = read_verification_tokens(account_database)
+        assert client.post("/auth/verify-email", json={"token": token}).status_code == 204
+        assert client.get("/auth/me").json()["email_verified"] is True
