@@ -29,6 +29,49 @@ body { margin: 0; }
   font-size: 1.12rem;
 }
 
+.account-controls,
+.account-actions,
+.account-dialog-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.account-controls {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+
+.account-controls span,
+.account-dialog p { overflow-wrap: anywhere; }
+
+.account-dialog {
+  width: min(29rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.5rem;
+  border: 1px solid #dce5f0;
+  border-radius: 1.15rem;
+  color: inherit;
+  box-shadow: 0 14px 40px #263e6728;
+}
+
+.account-dialog::backdrop { background: #20283685; }
+.account-dialog-header { justify-content: space-between; }
+.account-dialog-header h2 { font-size: 1.2rem; }
+.account-form { display: grid; gap: .85rem; margin: 1rem 0; }
+.account-form label { display: grid; gap: .3rem; font-weight: 600; }
+.account-form input {
+  width: 100%;
+  padding: .6rem .7rem;
+  border: 1px solid #cedaeb;
+  border-radius: .45rem;
+  font: inherit;
+  font-weight: 400;
+}
+
+.account-error { color: #923e3e; }
+
 .brand-mark {
   width: 2.15rem;
   height: 2.15rem;

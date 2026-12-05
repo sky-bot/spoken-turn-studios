@@ -9,14 +9,16 @@ type BookingReadback = {
   audio?: { phase: 'ready'; src: string } | { phase: 'error' }
 }
 
-export function useBackendConnection() {
+export function useBackendConnection(enabled: boolean) {
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
   const [readback, setReadback] = useState<BookingReadback | null>(null)
   const [attempt, setAttempt] = useState(0)
   const currentSocket = useRef<WebSocket | null>(null)
 
   useEffect(() => {
-    const backendUrl = import.meta.env.VITE_BACKEND_WS_URL || 'ws://127.0.0.1:8000/ws'
+    if (!enabled) return
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const backendUrl = import.meta.env.VITE_BACKEND_WS_URL || `${protocol}//${window.location.host}/ws`
     let socket: WebSocket
     try {
       socket = new WebSocket(backendUrl)
@@ -82,7 +84,7 @@ export function useBackendConnection() {
       socket.removeEventListener('message', onMessage)
       if (socket.readyState < WebSocket.CLOSING) socket.close()
     }
-  }, [attempt])
+  }, [attempt, enabled])
 
   function reconnect() {
     setReadback(null)

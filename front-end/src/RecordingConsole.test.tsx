@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RecordingConsole } from './RecordingConsole'
+import { RecordingConsole as Console } from './RecordingConsole'
 import type { CaptureCommand, CaptureMessage } from './pcmCaptureProtocol'
+
+const RecordingConsole = () => <Console authorized onAuthRequired={() => {}} />
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1
@@ -79,7 +81,7 @@ describe('Recording console', () => {
     vi.stubEnv('VITE_BACKEND_WS_URL', '')
     const { unmount } = render(<RecordingConsole />)
     const first = FakeSocket.instances[0]
-    expect(first.url).toBe('ws://127.0.0.1:8000/ws')
+    expect(first.url).toBe(`ws://${window.location.host}/ws`)
     expect(screen.getByRole('status').textContent).toBe('Connecting')
 
     act(() => { first.dispatchEvent(new Event('open')) })
