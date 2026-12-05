@@ -53,7 +53,7 @@ When all four fields are present, the console shows the **Booking read-back**. I
 
 #### Spoken read-back
 
-To enable speech, set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in `backend/.env` and restart FastAPI. ElevenLabs receives the read-back text, including the guest name. The text appears immediately, and the console plays the generated MP3 when it arrives. If the browser blocks autoplay, use the audio controls under **Booking read-back**. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
+Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 

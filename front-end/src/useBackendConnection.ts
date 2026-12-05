@@ -6,7 +6,7 @@ type BookingReadback = {
   turnId: string
   text: string
   status: 'pending' | 'confirmed' | 'declined'
-  audio?: { phase: 'ready'; src: string } | { phase: 'error' }
+  audio?: { phase: 'ready'; base64: string } | { phase: 'error' }
 }
 
 export function useBackendConnection() {
@@ -58,7 +58,7 @@ export function useBackendConnection() {
       } else if (reply.type === 'booking_readback_audio' || reply.type === 'booking_readback_audio_error') {
         const audio: BookingReadback['audio'] = reply.type === 'booking_readback_audio'
           ? typeof reply.mp3_base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(reply.mp3_base64)
-            ? { phase: 'ready', src: `data:audio/mpeg;base64,${reply.mp3_base64}` }
+            ? { phase: 'ready', base64: reply.mp3_base64 }
             : { phase: 'error' }
           : { phase: 'error' }
         setReadback((current) => current?.version === version &&
