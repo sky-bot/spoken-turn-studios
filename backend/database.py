@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 from dotenv import dotenv_values
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid, create_engine, event
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, create_engine, event
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -18,16 +18,21 @@ class Base(DeclarativeBase):
 
 class Account(Base):
     __tablename__ = "accounts"
-    __table_args__ = (UniqueConstraint("email", name="uq_accounts_email"),)
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_accounts_email"),
+        Index("uq_accounts_username_key", "username_key", unique=True),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     username: Mapped[str] = mapped_column(String(80))
+    username_key: Mapped[str] = mapped_column(String(240), server_default="")
     email: Mapped[str] = mapped_column(String(320))
     password_hash: Mapped[str] = mapped_column(Text)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EmailVerification(Base):
+    # Older databases keep their verification records, but the account flow no longer uses them.
     __tablename__ = "email_verifications"
     __table_args__ = (UniqueConstraint("token_hash", name="uq_email_verifications_token_hash"),)
 

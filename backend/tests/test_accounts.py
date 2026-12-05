@@ -1,14 +1,15 @@
 from concurrent.futures import ThreadPoolExecutor
-import re
+from pathlib import Path
 from uuid import UUID, uuid4
 
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-import pytest
-
-import accounts
-from database import Account, configured_sessions
+from database import Account, configured_engine, configured_sessions
 from main import app
 
 SIGNUP = {
@@ -16,6 +17,7 @@ SIGNUP = {
     "email": "Guest@Example.com",
     "password": "a unique test passphrase",
 }
+LOGIN = {"username": " AKASH ", "password": SIGNUP["password"]}
 
 
 def test_signup_persists_account_and_only_returns_public_fields(account_database):
@@ -28,8 +30,6 @@ def test_signup_persists_account_and_only_returns_public_fields(account_database
         "id": str(account_id),
         "username": "Akash",
         "email": "guest@example.com",
-        "email_verified": False,
-        "verification_email_sent": True,
     }
 
     with configured_sessions() as sessions, sessions() as session:
@@ -43,10 +43,16 @@ def test_signup_persists_account_and_only_returns_public_fields(account_database
 def test_simultaneous_signups_cannot_register_the_same_email(account_database):
     with TestClient(app) as client, ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(client.post, "/auth/signup", json=SIGNUP)
-        second = pool.submit(client.post, "/auth/signup", json={**SIGNUP, "email": "guest@example.COM"})
+        second = pool.submit(client.post, "/auth/signup", json={**SIGNUP, "username": "Another", "email": "guest@example.COM"})
         assert sorted([first.result().status_code, second.result().status_code]) == [201, 409]
-        different_email = client.post("/auth/signup", json={**SIGNUP, "email": "another@example.com"})
-        assert different_email.status_code == 201
+
+
+def test_username_is_unique_regardless_of_case(account_database):
+    with TestClient(app) as client:
+        assert client.post("/auth/signup", json=SIGNUP).status_code == 201
+        duplicate = client.post("/auth/signup", json={**SIGNUP, "username": " AKASH ", "email": "another@example.com"})
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"] == "That username is already taken."
 
 
 def test_invalid_signup_does_not_echo_password(account_database):
@@ -60,14 +66,7 @@ def test_invalid_signup_does_not_echo_password(account_database):
     assert invalid.json()["detail"][0]["loc"] == ["body", "password"]
 
 
-def read_verification_tokens(inbox):
-    return {
-        re.search(r"#verify-email=([A-Za-z0-9_-]+)", email.read_text()).group(1)
-        for email in inbox.glob("*.eml")
-    }
-
-
-def test_verification_and_login_gate_websocket_and_logout_revokes_it(account_database):
+def test_username_login_gates_websocket_and_logout_revokes_it(account_database):
     with TestClient(app) as client:
         assert client.get("/auth/me").status_code == 401
         with pytest.raises(WebSocketDisconnect):
@@ -75,16 +74,13 @@ def test_verification_and_login_gate_websocket_and_logout_revokes_it(account_dat
                 pass
         signup = client.post("/auth/signup", json=SIGNUP)
         assert "HttpOnly" in signup.headers["set-cookie"]
-        assert client.get("/auth/me").json()["email_verified"] is False
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect("/ws"):
-                pass
-        token, = read_verification_tokens(account_database)
-        assert client.post("/auth/verify-email", json={"token": token}).status_code == 204
-        assert client.post("/auth/verify-email", json={"token": token}).status_code == 400
+        assert client.get("/auth/me").json() == signup.json()
+        with client.websocket_connect("/ws"):
+            pass
         assert client.post("/auth/logout").status_code == 204
-        assert client.post("/auth/login", json={**SIGNUP, "password": "wrong"}).status_code == 401
-        assert client.post("/auth/login", json=SIGNUP).json()["email_verified"] is True
+        assert client.post("/auth/login", json={**LOGIN, "password": "wrong"}).status_code == 401
+        assert client.post("/auth/login", json={"email": SIGNUP["email"], "password": SIGNUP["password"]}).status_code == 422
+        assert client.post("/auth/login", json=LOGIN).json() == signup.json()
         with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect("/ws", headers={"Origin": "https://unrelated.example"}):
                 pass
@@ -96,37 +92,38 @@ def test_verification_and_login_gate_websocket_and_logout_revokes_it(account_dat
         assert client.get("/auth/me").status_code == 401
 
 
-def test_resend_replaces_old_link_and_links_expire(account_database, monkeypatch):
-    with TestClient(app) as client:
-        assert client.post("/auth/signup", json=SIGNUP).status_code == 201
-        old_token, = read_verification_tokens(account_database)
-        assert client.post("/auth/resend-verification").status_code == 429
-        now = int(accounts.time())
-        monkeypatch.setattr(accounts, "time", lambda: now + 61)
-        assert client.post("/auth/resend-verification").status_code == 204
-        new_token, = read_verification_tokens(account_database) - {old_token}
-        assert client.post("/auth/verify-email", json={"token": old_token}).status_code == 400
-        monkeypatch.setattr(accounts, "time", lambda: now + 3601 + 61)
-        assert client.post("/auth/verify-email", json={"token": new_token}).status_code == 400
-
-
 def test_untrusted_origin_cannot_submit_signin(account_database):
     with TestClient(app) as client:
         response = client.post("/auth/signup", json=SIGNUP, headers={"Origin": "https://unrelated.example"})
         assert response.status_code == 403
-        assert not list(account_database.glob("*.eml"))
+        assert client.get("/auth/me").status_code == 401
 
 
-def test_account_created_before_verification_can_request_its_first_link(account_database):
-    with configured_sessions() as sessions, sessions() as session:
-        session.add(Account(
-            id=uuid4(), username="Akash", email=SIGNUP["email"].casefold(),
-            password_hash=PasswordHasher().hash(SIGNUP["password"]),
-        ))
-        session.commit()
+def test_username_migration_preserves_accounts_with_legacy_duplicate_names(tmp_path, monkeypatch):
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    url = sa.URL.create("sqlite", database=(tmp_path / "legacy.sqlite3").as_posix())
+    monkeypatch.setenv("DATABASE_URL", str(url))
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
+    command.upgrade(config, "0002_add_account_access")
+    ids = sorted((uuid4(), uuid4()))
+    digest = PasswordHasher().hash(SIGNUP["password"])
+    engine = configured_engine()
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text("INSERT INTO accounts (id, username, email, password_hash) VALUES (:id, :name, :email, :digest)"),
+                [
+                    {"id": ids[0].hex, "name": "Akash", "email": "first@example.com", "digest": digest},
+                    {"id": ids[1].hex, "name": "AKASH", "email": "second@example.com", "digest": digest},
+                ],
+            )
+    finally:
+        engine.dispose()
+    command.upgrade(config, "head")
+
     with TestClient(app) as client:
-        assert client.post("/auth/login", json=SIGNUP).status_code == 200
-        assert client.post("/auth/resend-verification").status_code == 204
-        token, = read_verification_tokens(account_database)
-        assert client.post("/auth/verify-email", json={"token": token}).status_code == 204
-        assert client.get("/auth/me").json()["email_verified"] is True
+        first = client.post("/auth/login", json=LOGIN)
+        second = client.post("/auth/login", json={**LOGIN, "username": f"AKASH-{ids[1].hex}"})
+        assert first.json()["id"] == str(ids[0])
+        assert second.json()["id"] == str(ids[1])

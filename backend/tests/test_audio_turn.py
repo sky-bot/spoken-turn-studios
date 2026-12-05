@@ -1,7 +1,6 @@
 import asyncio
 import struct
 import wave
-from datetime import UTC, datetime
 from io import BytesIO
 from time import time
 from uuid import uuid4
@@ -25,8 +24,8 @@ def client(account_database):
         token = str(uuid4())
         with app.state.account_sessions() as session:
             session.add(Account(
-                id=account_id, username="Tester", email="guest@example.com", password_hash="unused",
-                email_verified_at=datetime.now(UTC),
+                id=account_id, username="Tester", username_key="tester", email="guest@example.com",
+                password_hash="unused",
             ))
             session.flush()
             session.add(AccountSession(token_hash=token_hash(token), account_id=account_id, expires_at=int(time()) + 3600))
