@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
+import { useReadbackAutoplay } from './useReadbackAutoplay'
 import { useRecording } from './useRecording'
 import { RecordingPlayback } from './RecordingPlayback'
 import { TurnTimings } from './TurnTimings'
@@ -15,6 +16,15 @@ export function RecordingConsole() {
   const busy = state.phase === 'recording' || finishing
   const readbackPlayer = useRef<HTMLAudioElement | null>(null)
   const [interruptedReadbackId, setInterruptedReadbackId] = useState<string>()
+  const readback = connection.readback
+  const readbackAudio = readback?.status === 'pending' && readback.audio?.phase === 'ready'
+    ? readback.audio.base64
+    : undefined
+  const autoplay = useReadbackAutoplay(
+    microphone.audioContext,
+    !busy && microphone.status === 'active' && interruptedReadbackId !== readback?.turnId ? readbackAudio : undefined,
+    readback?.turnId,
+  )
   const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
     readbackPlayer.current = player
     return () => {
@@ -24,12 +34,9 @@ export function RecordingConsole() {
   }, [])
 
   function startRecording() {
-    const player = readbackPlayer.current
-    if (player) {
-      player.autoplay = false
-      player.pause()
-    }
-    setInterruptedReadbackId(connection.readback?.turnId)
+    autoplay.stop()
+    readbackPlayer.current?.pause()
+    setInterruptedReadbackId(readback?.turnId)
     return recording.start()
   }
 
@@ -132,16 +139,17 @@ export function RecordingConsole() {
               <section className="booking-draft" aria-labelledby="booking-readback-title">
                 <h3 id="booking-readback-title">Booking read-back</h3>
                 <p>{connection.readback.text}</p>
-                {connection.readback.status === 'pending' && connection.readback.audio?.phase === 'ready' && (
+                {readbackAudio && (
                   <audio
                     key={connection.readback.turnId}
                     aria-label="Booking read-back audio"
                     ref={attachReadbackPlayer}
-                    src={connection.readback.audio.src}
-                    controls={!busy}
-                    autoPlay={!busy && interruptedReadbackId !== connection.readback.turnId}
+                    src={`data:audio/mpeg;base64,${readbackAudio}`}
+                    controls={!busy && !autoplay.playing}
+                    onPlay={autoplay.stop}
                   />
                 )}
+                {autoplay.playing && <p className="hint">Playing read-back…</p>}
                 {connection.readback.status === 'pending' && connection.readback.audio?.phase === 'error' && (
                   <p className="hint">Read-back audio is unavailable.</p>
                 )}

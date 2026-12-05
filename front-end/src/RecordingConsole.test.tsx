@@ -21,6 +21,7 @@ class FakeSocket extends EventTarget {
 function mockMicrophone(sampleRate = 48_000) {
   const stop = vi.fn()
   const close = vi.fn().mockResolvedValue(undefined)
+  const readbackSource = { connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn(), onended: null }
   const track = Object.assign(new EventTarget(), { stop })
   const getUserMedia = vi.fn().mockResolvedValue({
     getTracks: () => [track],
@@ -46,6 +47,8 @@ function mockMicrophone(sampleRate = 48_000) {
     audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) }
     close = close
     resume = vi.fn().mockResolvedValue(undefined)
+    decodeAudioData = vi.fn().mockResolvedValue({})
+    createBufferSource() { return readbackSource }
     createMediaStreamSource() { return { connect: vi.fn() } }
     createAnalyser() {
       return {
@@ -54,7 +57,7 @@ function mockMicrophone(sampleRate = 48_000) {
       }
     }
   })
-  return { stop, close, getUserMedia, cancelFrame, port }
+  return { stop, close, getUserMedia, cancelFrame, port, readbackSource }
 }
 
 beforeEach(() => {
@@ -99,21 +102,32 @@ describe('Recording console', () => {
     expect(second.close).toHaveBeenCalledOnce()
   })
 
-  it('replaces a corrected read-back and shows confirmation for the matching version', () => {
+  it('autoplays the read-back, stops for push-to-talk and confirms the matching version', async () => {
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const { readbackSource } = mockMicrophone()
     render(<RecordingConsole />)
     const socket = FakeSocket.instances[0]
+    act(() => {
+      socket.readyState = FakeSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    await screen.findByRole('button', { name: 'Disable microphone' })
     const reply = (event: object) => act(() => {
       socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
     })
 
     reply({ type: 'booking_readback', turn_id: 'first', draft_version: 1, text: 'Friday for six. Is that correct?' })
     reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 1, mp3_base64: 'SUQz' })
-    expect(screen.getByLabelText('Booking read-back audio').hasAttribute('autoplay')).toBe(true)
+    expect(await screen.findByText('Playing read-back…')).toBeTruthy()
+    expect(readbackSource.start).toHaveBeenCalledOnce()
     expect(screen.getByText('Friday for six. Is that correct?')).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Push to talk' }), { key: ' ' })
+    expect(readbackSource.stop).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Playing read-back…')).toBeNull()
     reply({ type: 'booking_draft', draft_version: 2 })
     expect(screen.queryByText('Friday for six. Is that correct?')).toBeNull()
-    expect(pause).toHaveBeenCalledOnce()
+    expect(pause).toHaveBeenCalledTimes(2)
     reply({ type: 'booking_readback', turn_id: 'correction', draft_version: 2, text: 'Friday for four. Is that correct?' })
     reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 2, mp3_base64: 'SUQz' })
     expect(screen.queryByLabelText('Booking read-back audio')).toBeNull()

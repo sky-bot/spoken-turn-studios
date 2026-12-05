@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+
+export function useReadbackAutoplay(
+  audioContext: RefObject<AudioContext | null>,
+  base64: string | undefined,
+  turnId: string | undefined,
+) {
+  const [playing, setPlaying] = useState(false)
+  const cancel = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    const context = audioContext.current
+    if (!base64 || context?.state !== 'running') return
+
+    let cancelled = false
+    let source: AudioBufferSourceNode | undefined
+    function stop() {
+      cancelled = true
+      if (source) {
+        source.onended = null
+        source.stop()
+        source.disconnect()
+        source = undefined
+      }
+      setPlaying(false)
+    }
+    cancel.current = stop
+
+    async function play(context: AudioContext, clip: string) {
+      try {
+        const bytes = Uint8Array.from(atob(clip), (character) => character.charCodeAt(0))
+        const decoded = await context.decodeAudioData(bytes.buffer)
+        if (cancelled || context.state !== 'running') return
+        source = context.createBufferSource()
+        source.buffer = decoded
+        source.connect(context.destination)
+        source.onended = () => {
+          source?.disconnect()
+          source = undefined
+          setPlaying(false)
+        }
+        source.start()
+        setPlaying(true)
+      } catch {
+        source?.disconnect()
+        source = undefined
+      }
+    }
+
+    void play(context, base64)
+    return () => {
+      stop()
+      cancel.current = null
+    }
+  }, [audioContext, base64, turnId])
+
+  return { playing, stop: () => cancel.current?.() }
+}
