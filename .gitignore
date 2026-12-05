@@ -6,3 +6,5 @@ dist/
 .env
 .env.*
 !.env.example
+# Keep the local accounts database and its SQLite journal files out of Git.
+/backend/accounts.sqlite3*

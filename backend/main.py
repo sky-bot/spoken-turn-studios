@@ -5,9 +5,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from accounts import router as accounts_router
 from audio_turn import AudioTurnSession, CompletedTurn
 from booking_confirmation import BookingConfirmation, BookingReadback, confirmation_decision
 from booking_draft import BookingDraftSession, BookingExtractionError, BookingExtractor, configured_booking_extractor
+from database import configured_sessions
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
 from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
@@ -23,10 +25,13 @@ async def lifespan(app: FastAPI):
         app.state.transcriber = transcriber
         app.state.booking_extractor = booking_extractor
         app.state.synthesizer = synthesizer
-        yield
+        with configured_sessions() as account_sessions:
+            app.state.account_sessions = account_sessions
+            yield
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(accounts_router)
 
 
 @app.get("/health")

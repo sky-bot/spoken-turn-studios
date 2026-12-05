@@ -15,11 +15,23 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-If you already have `backend/.venv`, skip the virtual environment creation command. Check [the health endpoint](http://127.0.0.1:8000/health) for `{"status":"ok"}`. The audio WebSocket listens at `ws://127.0.0.1:8000/ws`. Local development requires no database or provider credentials.
+If you already have `backend/.venv`, skip the virtual environment creation command. Check [the health endpoint](http://127.0.0.1:8000/health) for `{"status":"ok"}`. The audio WebSocket listens at `ws://127.0.0.1:8000/ws`. Local audio recording and playback work without a database or provider credentials.
 
 To enable transcription, copy `backend/.env.example` to `backend/.env` and fill in `DEEPGRAM_API_KEY`. FastAPI reads it at startup. A process environment variable of the same name takes precedence. If you already have the virtual environment, rerun the requirements install above before restarting FastAPI.
 
 With a key configured, FastAPI sends the completed WAV to Deepgram and then sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, FastAPI sends `transcription_error` for that turn. Playback works without a key and remains available if transcription fails.
+
+### Create accounts
+
+From `backend`, run the migration once after installing the requirements and again when the schema changes:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+With FastAPI running, open [the API console](http://127.0.0.1:8000/docs#/accounts) and try `POST /auth/signup` with a username, email, and password of 15 to 128 characters. A successful request returns the account ID, username, normalized email, and verification status. Email addresses are unique without regard to case. Passwords are stored as Argon2id hashes. Newly created accounts start with an unverified email.
+
+The default database is the ignored `backend/accounts.sqlite3` file. Set `DATABASE_URL` in the backend environment or `backend/.env` to use a different database. For a future PostgreSQL deployment, install the corresponding SQLAlchemy driver, set the PostgreSQL URL, run the same migrations, and copy any existing accounts separately so their IDs stay stable.
 
 ### Frontend
 
