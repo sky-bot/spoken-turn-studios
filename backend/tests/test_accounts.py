@@ -1,14 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+import re
 from uuid import UUID
 
-import pytest
-from alembic import command
-from alembic.config import Config
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import URL
+from starlette.websockets import WebSocketDisconnect
+import pytest
 
+import accounts
 from database import Account, configured_sessions
 from main import app
 
@@ -17,16 +16,6 @@ SIGNUP = {
     "email": "Guest@Example.com",
     "password": "a unique test passphrase",
 }
-
-
-@pytest.fixture
-def account_database(tmp_path, monkeypatch):
-    config = Path(__file__).resolve().parents[1] / "alembic.ini"
-    url = URL.create("sqlite", database=(tmp_path / "accounts.sqlite3").as_posix())
-    monkeypatch.setenv("DATABASE_URL", str(url))
-    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
-    command.upgrade(Config(str(config)), "head")
 
 
 def test_signup_persists_account_and_only_returns_public_fields(account_database):
@@ -40,6 +29,7 @@ def test_signup_persists_account_and_only_returns_public_fields(account_database
         "username": "Akash",
         "email": "guest@example.com",
         "email_verified": False,
+        "verification_email_sent": True,
     }
 
     with configured_sessions() as sessions, sessions() as session:
@@ -68,3 +58,60 @@ def test_invalid_signup_does_not_echo_password(account_database):
     assert "private123" not in invalid.text
     assert SIGNUP["password"] not in malformed.text
     assert invalid.json()["detail"][0]["loc"] == ["body", "password"]
+
+
+def read_verification_tokens(inbox):
+    return {
+        re.search(r"#verify-email=([A-Za-z0-9_-]+)", email.read_text()).group(1)
+        for email in inbox.glob("*.eml")
+    }
+
+
+def test_verification_and_login_gate_websocket_and_logout_revokes_it(account_database):
+    with TestClient(app) as client:
+        assert client.get("/auth/me").status_code == 401
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws"):
+                pass
+        signup = client.post("/auth/signup", json=SIGNUP)
+        assert "HttpOnly" in signup.headers["set-cookie"]
+        assert client.get("/auth/me").json()["email_verified"] is False
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws"):
+                pass
+        token, = read_verification_tokens(account_database)
+        assert client.post("/auth/verify-email", json={"token": token}).status_code == 204
+        assert client.post("/auth/verify-email", json={"token": token}).status_code == 400
+        assert client.post("/auth/logout").status_code == 204
+        assert client.post("/auth/login", json={**SIGNUP, "password": "wrong"}).status_code == 401
+        assert client.post("/auth/login", json=SIGNUP).json()["email_verified"] is True
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws", headers={"Origin": "https://unrelated.example"}):
+                pass
+        with client.websocket_connect("/ws") as socket:
+            assert client.post("/auth/logout").status_code == 204
+            socket.send_json({"type": "turn_start"})
+            with pytest.raises(WebSocketDisconnect):
+                socket.receive_json()
+        assert client.get("/auth/me").status_code == 401
+
+
+def test_resend_replaces_old_link_and_links_expire(account_database, monkeypatch):
+    with TestClient(app) as client:
+        assert client.post("/auth/signup", json=SIGNUP).status_code == 201
+        old_token, = read_verification_tokens(account_database)
+        assert client.post("/auth/resend-verification").status_code == 429
+        now = int(accounts.time())
+        monkeypatch.setattr(accounts, "time", lambda: now + 61)
+        assert client.post("/auth/resend-verification").status_code == 204
+        new_token, = read_verification_tokens(account_database) - {old_token}
+        assert client.post("/auth/verify-email", json={"token": old_token}).status_code == 400
+        monkeypatch.setattr(accounts, "time", lambda: now + 3601 + 61)
+        assert client.post("/auth/verify-email", json={"token": new_token}).status_code == 400
+
+
+def test_untrusted_origin_cannot_submit_signin(account_database):
+    with TestClient(app) as client:
+        response = client.post("/auth/signup", json=SIGNUP, headers={"Origin": "https://unrelated.example"})
+        assert response.status_code == 403
+        assert not list(account_database.glob("*.eml"))

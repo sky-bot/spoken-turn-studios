@@ -1,7 +1,5 @@
 from alembic import context
-from sqlalchemy import create_engine, pool
-
-from database import Base, database_url
+from database import Base, configured_engine, database_url
 
 url = database_url()
 if context.is_offline_mode():
@@ -9,7 +7,7 @@ if context.is_offline_mode():
     with context.begin_transaction():
         context.run_migrations()
 else:
-    engine = create_engine(url, poolclass=pool.NullPool)
+    engine = configured_engine()
     try:
         with engine.connect() as connection:
             context.configure(
