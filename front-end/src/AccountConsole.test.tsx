@@ -107,3 +107,17 @@ it('consumes a verification link once and removes the token from the address bar
   expect(fetch.mock.calls.filter(([path]) => path === '/auth/verify-email')).toHaveLength(1)
   expect(window.location.hash).toBe('')
 })
+
+it('offers signup from the verification dialog after restoring an unverified session', async () => {
+  const fetch = vi.fn(async () => Response.json(unverified))
+  vi.stubGlobal('fetch', fetch)
+  render(<AccountConsole />)
+  openAccountDialog('Push to talk')
+  const verification = await screen.findByRole('dialog', { name: 'Verify your email' })
+  fireEvent.click(within(verification).getByRole('button', { name: 'Create account' }))
+  const signup = screen.getByRole('dialog', { name: 'Create account' })
+  expect(within(signup).getByLabelText('Username')).toBeTruthy()
+  expect(connectionOpened).not.toHaveBeenCalled()
+  fireEvent.click(within(signup).getByRole('button', { name: 'Back to verification' }))
+  expect(screen.getByRole('dialog', { name: 'Verify your email' })).toBeTruthy()
+})

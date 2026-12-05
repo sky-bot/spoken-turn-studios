@@ -31,11 +31,19 @@ export function AccountDialog({ account, checking, onAccount, close }: {
   onAccount: (account: Account | null) => void
   close: () => void
 }) {
-  const [creating, setCreating] = useState(false)
+  const [mode, setMode] = useState<'signup' | 'signin' | null>(null)
+  const creating = mode === 'signup'
+  const verificationAccount = mode === null ? account : null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const title = account ? 'Verify your email' : creating ? 'Create account' : 'Sign in'
+  const title = verificationAccount ? 'Verify your email' : creating ? 'Create account' : 'Sign in'
+
+  function changeMode(next: typeof mode) {
+    setMode(next)
+    setError('')
+    setNotice('')
+  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -59,18 +67,20 @@ export function AccountDialog({ account, checking, onAccount, close }: {
       if (creating) {
         const result = await signup({ username: String(values.get('username')), email, password })
         onAccount(result)
+        setMode(null)
         if (!result.verification_email_sent) setError('Email delivery failed. Use Resend verification email to try again.')
       } else {
         onAccount(await login({ email, password }))
+        setMode(null)
       }
     })
   }
 
   return (
     <AccountModal title={title} close={close}>
-      {checking ? <p role="status">Checking your session…</p> : account ? (
+      {checking ? <p role="status">Checking your session…</p> : verificationAccount ? (
         <>
-          <p>Open the verification link sent to <strong>{account.email}</strong>.</p>
+          <p>Open the verification link sent to <strong>{verificationAccount.email}</strong>.</p>
           <div className="account-actions">
             <button type="button" disabled={busy} onClick={() => { void run(async () => {
               const result = await loadAccount()
@@ -81,6 +91,7 @@ export function AccountDialog({ account, checking, onAccount, close }: {
               await resendVerification()
               setNotice('Verification email sent.')
             }) }}>Resend verification email</button>
+            <button type="button" disabled={busy} onClick={() => changeMode('signup')}>Create account</button>
           </div>
         </>
       ) : (
@@ -98,11 +109,12 @@ export function AccountDialog({ account, checking, onAccount, close }: {
               {busy ? 'Please wait…' : title}
             </button>
           </form>
-          <button type="button" disabled={busy} onClick={() => {
-            setCreating(!creating)
-            setError('')
-            setNotice('')
-          }}>{creating ? 'Back to sign in' : 'Create account'}</button>
+          <div className="account-actions">
+            <button type="button" disabled={busy} onClick={() => changeMode(creating ? 'signin' : 'signup')}>
+              {creating ? 'Back to sign in' : 'Create account'}
+            </button>
+            {account && <button type="button" disabled={busy} onClick={() => changeMode(null)}>Back to verification</button>}
+          </div>
         </>
       )}
       {error && <p role="alert" className="account-error">{error}</p>}
