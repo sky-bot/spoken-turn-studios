@@ -2,10 +2,7 @@ export type Account = {
   id: string
   username: string
   email: string
-  email_verified: boolean
 }
-
-type SignupResult = Account & { verification_email_sent: boolean }
 
 class AccountRequestError extends Error {
   constructor(readonly status: number, message: string) {
@@ -46,7 +43,5 @@ export function accountError(error: unknown) {
 }
 
 export const login = (credentials: Record<string, string>) => post<Account>('login', credentials)
-export const signup = (credentials: Record<string, string>) => post<SignupResult>('signup', credentials)
+export const signup = (credentials: Record<string, string>) => post<Account>('signup', credentials)
 export const logout = () => post<void>('logout')
-export const resendVerification = () => post<void>('resend-verification')
-export const verifyEmail = (token: string) => post<void>('verify-email', { token })

@@ -47,9 +47,9 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** or **My reservations** while signed out to open the account dialog. Choose **Create account** to sign up, then open the link in the newest email in `backend/.dev-mail/`. If you opened the link in another tab, return to the original tab and select **Check verification**. Enable the microphone after verification, then press **Push to talk** to start recording.
+Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** or **My reservations** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After you sign in or create an account, enable the microphone and press **Push to talk** to start recording.
 
-Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same URL so verification links open the right preview.
+Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same origin.
 
 To check the microphone, select **Enable microphone**, allow access, and speak. The input meter should move. With the backend connected, hold **Push to talk** (or focus it and hold Space), say “Friday at seven … for four, under Priya,” then release. Select **Play recording** once it becomes available. Listen for the pause after “seven” and the final syllable of “Priya.” If Deepgram is configured, wait for **Transcript** and compare its text with the playback. The console keeps the latest WAV in browser memory until you refresh or close the page. Select **Disable microphone** to release the device.
 

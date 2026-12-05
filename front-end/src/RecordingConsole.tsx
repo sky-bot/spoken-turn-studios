@@ -56,7 +56,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             <h2 id="recording-title">Microphone test</h2>
             <div className="connection-controls">
               <p className="connection" data-status={connection.status} role="status">
-                {authorized ? connection.status : 'Account verification required'}
+                {authorized ? connection.status : 'Sign in to connect'}
               </p>
               {authorized && (connection.status === 'Disconnected' || connection.status === 'Connection failed') && (
                 <button type="button" onClick={connection.reconnect}>Reconnect</button>

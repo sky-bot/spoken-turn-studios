@@ -30,7 +30,6 @@ body { margin: 0; }
 }
 
 .account-controls,
-.account-actions,
 .account-dialog-header {
   display: flex;
   align-items: center;

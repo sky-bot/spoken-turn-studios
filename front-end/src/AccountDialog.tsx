@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { accountError, loadAccount, login, resendVerification, signup, type Account } from './accountApi'
+import { accountError, login, signup, type Account } from './accountApi'
 
 export function AccountModal({ title, close, children }: {
   title: string
@@ -25,32 +25,27 @@ export function AccountModal({ title, close, children }: {
   )
 }
 
-export function AccountDialog({ account, checking, onAccount, close }: {
-  account: Account | null
+export function AccountDialog({ checking, onAccount, close }: {
   checking: boolean
-  onAccount: (account: Account | null) => void
+  onAccount: (account: Account) => void
   close: () => void
 }) {
-  const [mode, setMode] = useState<'signup' | 'signin' | null>(null)
-  const creating = mode === 'signup'
-  const verificationAccount = mode === null ? account : null
+  const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const title = verificationAccount ? 'Verify your email' : creating ? 'Create account' : 'Sign in'
+  const title = creating ? 'Create account' : 'Sign in'
 
-  function changeMode(next: typeof mode) {
-    setMode(next)
-    setError('')
-    setNotice('')
-  }
-
-  async function run(action: () => Promise<void>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const username = String(values.get('username'))
+    const password = String(values.get('password'))
     setBusy(true)
     setError('')
-    setNotice('')
     try {
-      await action()
+      onAccount(creating
+        ? await signup({ username, email: String(values.get('email')), password })
+        : await login({ username, password }))
     } catch (cause) {
       setError(accountError(cause))
     } finally {
@@ -58,49 +53,13 @@ export function AccountDialog({ account, checking, onAccount, close }: {
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const values = new FormData(event.currentTarget)
-    const email = String(values.get('email'))
-    const password = String(values.get('password'))
-    void run(async () => {
-      if (creating) {
-        const result = await signup({ username: String(values.get('username')), email, password })
-        onAccount(result)
-        setMode(null)
-        if (!result.verification_email_sent) setError('Email delivery failed. Use Resend verification email to try again.')
-      } else {
-        onAccount(await login({ email, password }))
-        setMode(null)
-      }
-    })
-  }
-
   return (
     <AccountModal title={title} close={close}>
-      {checking ? <p role="status">Checking your session…</p> : verificationAccount ? (
-        <>
-          <p>Open the verification link sent to <strong>{verificationAccount.email}</strong>.</p>
-          <div className="account-actions">
-            <button type="button" disabled={busy} onClick={() => { void run(async () => {
-              const result = await loadAccount()
-              onAccount(result)
-              if (result && !result.email_verified) setNotice('Your email is still awaiting verification.')
-            }) }}>Check verification</button>
-            <button type="button" disabled={busy} onClick={() => { void run(async () => {
-              await resendVerification()
-              setNotice('Verification email sent.')
-            }) }}>Resend verification email</button>
-            <button type="button" disabled={busy} onClick={() => changeMode('signup')}>Create account</button>
-          </div>
-        </>
-      ) : (
+      {checking ? <p role="status">Checking your session…</p> : (
         <>
           <form key={title} className="account-form" onSubmit={submit}>
-            {creating && (
-              <label>Username <input name="username" autoComplete="nickname" maxLength={80} required autoFocus /></label>
-            )}
-            <label>Email <input type="email" name="email" autoComplete="username" required autoFocus={!creating} /></label>
+            <label>Username <input name="username" autoComplete="username" maxLength={80} required autoFocus /></label>
+            {creating && <label>Email <input type="email" name="email" autoComplete="email" required /></label>}
             <label>Password <input type="password" name="password"
               autoComplete={creating ? 'new-password' : 'current-password'}
               minLength={creating ? 15 : undefined} maxLength={128} required /></label>
@@ -109,16 +68,12 @@ export function AccountDialog({ account, checking, onAccount, close }: {
               {busy ? 'Please wait…' : title}
             </button>
           </form>
-          <div className="account-actions">
-            <button type="button" disabled={busy} onClick={() => changeMode(creating ? 'signin' : 'signup')}>
-              {creating ? 'Back to sign in' : 'Create account'}
-            </button>
-            {account && <button type="button" disabled={busy} onClick={() => changeMode(null)}>Back to verification</button>}
-          </div>
+          <button type="button" disabled={busy} onClick={() => { setCreating(!creating); setError('') }}>
+            {creating ? 'Back to sign in' : 'Create account'}
+          </button>
         </>
       )}
       {error && <p role="alert" className="account-error">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
     </AccountModal>
   )
 }

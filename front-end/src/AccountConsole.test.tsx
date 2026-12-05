@@ -1,10 +1,8 @@
-import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AccountConsole } from './AccountConsole'
 
-const unverified = { id: 'account-id', username: 'Akash', email: 'guest@example.com', email_verified: false }
-const verified = { ...unverified, email_verified: true }
+const account = { id: 'account-id', username: 'Akash', email: 'guest@example.com' }
 const connectionOpened = vi.fn()
 
 function openAccountDialog(name: string) {
@@ -13,7 +11,7 @@ function openAccountDialog(name: string) {
 }
 
 function enterCredentials(dialog: ReturnType<typeof within>) {
-  fireEvent.change(dialog.getByLabelText('Email'), { target: { value: unverified.email } })
+  fireEvent.change(dialog.getByLabelText('Username'), { target: { value: account.username } })
   fireEvent.change(dialog.getByLabelText('Password'), { target: { value: 'example test passphrase' } })
 }
 
@@ -41,8 +39,8 @@ afterEach(() => {
 })
 
 it('opens sign-in only on a protected click and waits for a new mic action after login', async () => {
-  const fetch = vi.fn(async (path: string) => path === '/auth/login'
-    ? Response.json(verified)
+  const fetch = vi.fn(async (path: string, _options?: RequestInit) => path === '/auth/login'
+    ? Response.json(account)
     : Response.json({}, { status: 401 }))
   vi.stubGlobal('fetch', fetch)
   render(<AccountConsole />)
@@ -53,7 +51,8 @@ it('opens sign-in only on a protected click and waits for a new mic action after
   expect(connectionOpened).not.toHaveBeenCalled()
 
   const dialog = openAccountDialog('Push to talk')
-  await dialog.findByLabelText('Email')
+  await dialog.findByLabelText('Username')
+  expect(dialog.queryByLabelText('Email')).toBeNull()
   enterCredentials(dialog)
   fireEvent.click(dialog.getByRole('button', { name: 'Sign in' }))
 
@@ -61,17 +60,15 @@ it('opens sign-in only on a protected click and waits for a new mic action after
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('button', { name: 'Enable microphone' })).toBe(document.activeElement)
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' }).disabled).toBe(true)
+  const loginRequest = fetch.mock.calls.find(([path]) => path === '/auth/login')?.[1]
+  expect(JSON.parse(String(loginRequest?.body))).toEqual({ username: account.username, password: 'example test passphrase' })
 })
 
-it('signs up, resends verification and returns to My reservations after verification', async () => {
-  let account = null as typeof unverified | null
-  const fetch = vi.fn(async (path: string) => {
-    if (path === '/auth/signup') {
-      account = unverified
-      return Response.json({ ...unverified, verification_email_sent: true }, { status: 201 })
-    }
-    if (path === '/auth/me') return account ? Response.json(account) : Response.json({}, { status: 401 })
-    if (path === '/auth/resend-verification' || path === '/auth/logout') return new Response(null, { status: 204 })
+it('creates an account and returns directly to My reservations', async () => {
+  const fetch = vi.fn(async (path: string, _options?: RequestInit) => {
+    if (path === '/auth/signup') return Response.json(account, { status: 201 })
+    if (path === '/auth/me') return Response.json({}, { status: 401 })
+    if (path === '/auth/logout') return new Response(null, { status: 204 })
     throw Error('Unexpected request')
   })
   vi.stubGlobal('fetch', fetch)
@@ -79,45 +76,26 @@ it('signs up, resends verification and returns to My reservations after verifica
 
   const dialog = openAccountDialog('My reservations')
   fireEvent.click(await dialog.findByRole('button', { name: 'Create account' }))
-  fireEvent.change(dialog.getByLabelText('Username'), { target: { value: unverified.username } })
   enterCredentials(dialog)
+  fireEvent.change(dialog.getByLabelText('Email'), { target: { value: account.email } })
   fireEvent.click(dialog.getByRole('button', { name: 'Create account' }))
 
-  fireEvent.click(await dialog.findByRole('button', { name: 'Resend verification email' }))
-  expect(await dialog.findByText('Verification email sent.')).toBeTruthy()
-  expect(connectionOpened).not.toHaveBeenCalled()
-  account = verified
-  fireEvent.click(dialog.getByRole('button', { name: 'Check verification' }))
   expect(await screen.findByRole('dialog', { name: 'My reservations' })).toBeTruthy()
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
+  const signupRequest = fetch.mock.calls.find(([path]) => path === '/auth/signup')?.[1]
+  expect(JSON.parse(String(signupRequest?.body))).toEqual({
+    username: account.username, email: account.email, password: 'example test passphrase',
+  })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-  expect(await screen.findByText('Account verification required')).toBeTruthy()
+  expect(await screen.findByText('Sign in to connect')).toBeTruthy()
 })
 
-it('consumes a verification link once and removes the token from the address bar', async () => {
-  const token = 'sample-token'
-  window.history.replaceState(null, '', `/#verify-email=${token}`)
-  const fetch = vi.fn(async (path: string) => path === '/auth/verify-email'
-    ? new Response(null, { status: 204 })
-    : Response.json(verified))
-  vi.stubGlobal('fetch', fetch)
-  render(<StrictMode><AccountConsole /></StrictMode>)
-  expect(await screen.findByText('Email verified.')).toBeTruthy()
-  expect(fetch.mock.calls.filter(([path]) => path === '/auth/verify-email')).toHaveLength(1)
-  expect(window.location.hash).toBe('')
-})
-
-it('offers signup from the verification dialog after restoring an unverified session', async () => {
-  const fetch = vi.fn(async () => Response.json(unverified))
+it('restores a signed-in session after reload without opening a dialog', async () => {
+  const fetch = vi.fn(async () => Response.json(account))
   vi.stubGlobal('fetch', fetch)
   render(<AccountConsole />)
-  openAccountDialog('Push to talk')
-  const verification = await screen.findByRole('dialog', { name: 'Verify your email' })
-  fireEvent.click(within(verification).getByRole('button', { name: 'Create account' }))
-  const signup = screen.getByRole('dialog', { name: 'Create account' })
-  expect(within(signup).getByLabelText('Username')).toBeTruthy()
-  expect(connectionOpened).not.toHaveBeenCalled()
-  fireEvent.click(within(signup).getByRole('button', { name: 'Back to verification' }))
-  expect(screen.getByRole('dialog', { name: 'Verify your email' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
+  await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
