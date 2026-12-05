@@ -38,11 +38,45 @@ body { margin: 0; }
 }
 
 .account-controls {
+  position: relative;
   margin-inline-start: auto;
   justify-content: flex-end;
 }
 
-.account-controls span,
+.account-menu-trigger::after {
+  content: "";
+  display: inline-block;
+  width: .4rem;
+  height: .4rem;
+  margin: 0 .1rem .15rem .55rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.account-menu {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + .45rem);
+  inset-inline-end: 0;
+  min-width: 11rem;
+  margin: 0;
+  padding: .3rem;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #dce5f0;
+  border-radius: .65rem;
+  box-shadow: 0 9px 22px #263e6720;
+}
+
+.account-menu button {
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+}
+
+.account-profile dt { font-weight: 600; }
+.account-profile dd { margin: .25rem 0 1rem; overflow-wrap: anywhere; }
 .account-dialog p { overflow-wrap: anywhere; }
 
 .account-dialog {

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AccountDialog, AccountModal } from './AccountDialog'
 import { accountError, loadAccount, logout, type Account } from './accountApi'
 import { RecordingConsole } from './RecordingConsole'
 
-type Intent = 'account' | 'record' | 'reservations'
+type Intent = 'account' | 'record' | 'profile' | 'reservations'
 
 export function AccountConsole() {
   const [account, setAccount] = useState<Account | null>(null)
@@ -11,6 +11,9 @@ export function AccountConsole() {
   const [intent, setIntent] = useState<Intent | null>(null)
   const [error, setError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const accountControlsRef = useRef<HTMLDivElement>(null)
   const authorized = account !== null
 
   useEffect(() => {
@@ -28,12 +31,22 @@ export function AccountConsole() {
     document.getElementById('enable-microphone')?.focus()
   }, [authorized, intent])
 
+  useEffect(() => {
+    if (!menuOpen) return
+    function dismissOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !accountControlsRef.current?.contains(event.target)) setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', dismissOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', dismissOnOutsideClick)
+  }, [menuOpen])
+
   function receiveAccount(next: Account) {
     setAccount(next)
     if (intent === 'account') setIntent(null)
   }
 
   async function signOut() {
+    setMenuOpen(false)
     setSigningOut(true)
     setError('')
     try {
@@ -47,13 +60,34 @@ export function AccountConsole() {
     }
   }
 
+  function openAccountPanel(panel: 'profile' | 'reservations') {
+    menuButton.current?.focus()
+    setMenuOpen(false)
+    setIntent(panel)
+  }
+
   const accountControls = (
-    <div className="account-controls">
-      <button type="button" onClick={() => setIntent('reservations')}>My reservations</button>
+    <div className="account-controls" ref={accountControlsRef}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !menuOpen) return
+        menuButton.current?.focus()
+        setMenuOpen(false)
+      }}>
       {account ? (
         <>
-          <span>{account.username}</span>
-          <button type="button" disabled={signingOut} onClick={() => { void signOut() }}>Sign out</button>
+          <button type="button" className="account-menu-trigger" ref={menuButton}
+            aria-expanded={menuOpen} aria-controls="account-menu" disabled={signingOut}
+            onClick={() => setMenuOpen((open) => !open)}>
+            Account
+          </button>
+          <ul className="account-menu" id="account-menu" hidden={!menuOpen}>
+            <li><button type="button" onClick={() => openAccountPanel('profile')}>Profile</button></li>
+            <li><button type="button" onClick={() => openAccountPanel('reservations')}>My reservations</button></li>
+            <li><button type="button" onClick={() => { void signOut() }}>Sign out</button></li>
+          </ul>
         </>
       ) : <button type="button" onClick={() => setIntent('account')}>Sign in</button>}
     </div>
@@ -70,6 +104,16 @@ export function AccountConsole() {
       {intent === 'reservations' && authorized && (
         <AccountModal title="My reservations" close={() => setIntent(null)}>
           <p>Reservation history will be available once booking is enabled.</p>
+        </AccountModal>
+      )}
+      {intent === 'profile' && account && (
+        <AccountModal title="Profile" close={() => setIntent(null)}>
+          <dl className="account-profile">
+            <dt>Username</dt>
+            <dd>{account.username}</dd>
+            <dt>Email</dt>
+            <dd>{account.email}</dd>
+          </dl>
         </AccountModal>
       )}
     </>

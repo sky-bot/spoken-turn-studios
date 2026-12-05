@@ -64,7 +64,7 @@ it('opens sign-in only on a protected click and waits for a new mic action after
   expect(JSON.parse(String(loginRequest?.body))).toEqual({ username: account.username, password: 'example test passphrase' })
 })
 
-it('creates an account and returns directly to My reservations', async () => {
+it('creates an account and puts account actions inside the header menu', async () => {
   const fetch = vi.fn(async (path: string, _options?: RequestInit) => {
     if (path === '/auth/signup') return Response.json(account, { status: 201 })
     if (path === '/auth/me') return Response.json({}, { status: 401 })
@@ -74,19 +74,30 @@ it('creates an account and returns directly to My reservations', async () => {
   vi.stubGlobal('fetch', fetch)
   render(<AccountConsole />)
 
-  const dialog = openAccountDialog('My reservations')
+  expect(screen.queryByRole('button', { name: 'My reservations' })).toBeNull()
+  const dialog = openAccountDialog('Sign in')
   fireEvent.click(await dialog.findByRole('button', { name: 'Create account' }))
   enterCredentials(dialog)
   fireEvent.change(dialog.getByLabelText('Email'), { target: { value: account.email } })
   fireEvent.click(dialog.getByRole('button', { name: 'Create account' }))
 
-  expect(await screen.findByRole('dialog', { name: 'My reservations' })).toBeTruthy()
+  const menu = await screen.findByRole('button', { name: 'Account' })
+  expect(menu.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
   const signupRequest = fetch.mock.calls.find(([path]) => path === '/auth/signup')?.[1]
   expect(JSON.parse(String(signupRequest?.body))).toEqual({
     username: account.username, email: account.email, password: 'example test passphrase',
   })
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+  fireEvent.click(menu)
+  const profile = openAccountDialog('Profile')
+  expect(profile.getByText(account.username)).toBeTruthy()
+  expect(profile.getByText(account.email)).toBeTruthy()
+  fireEvent.click(profile.getByRole('button', { name: 'Close' }))
+  fireEvent.click(menu)
+  const reservations = openAccountDialog('My reservations')
+  fireEvent.click(reservations.getByRole('button', { name: 'Close' }))
+  fireEvent.click(menu)
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(await screen.findByText('Sign in to connect')).toBeTruthy()
 })
@@ -95,7 +106,7 @@ it('restores a signed-in session after reload without opening a dialog', async (
   const fetch = vi.fn(async () => Response.json(account))
   vi.stubGlobal('fetch', fetch)
   render(<AccountConsole />)
-  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Account' })).toBeTruthy()
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
   expect(screen.queryByRole('dialog')).toBeNull()
 })

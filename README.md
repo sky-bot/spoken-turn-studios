@@ -47,7 +47,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** or **My reservations** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After you sign in or create an account, enable the microphone and press **Push to talk** to start recording.
+Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, the **Account** menu contains **Profile**, **My reservations**, and **Sign out**. Enable the microphone and press **Push to talk** to start recording.
 
 Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same origin.
 
