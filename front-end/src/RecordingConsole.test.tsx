@@ -119,12 +119,12 @@ describe('Recording console', () => {
 
     reply({ type: 'booking_readback', turn_id: 'first', draft_version: 1, text: 'Friday for six. Is that correct?' })
     reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 1, mp3_base64: 'SUQz' })
-    expect(await screen.findByText('Playing read-back…')).toBeTruthy()
+    expect(await screen.findByText('Playing response…')).toBeTruthy()
     expect(readbackSource.start).toHaveBeenCalledOnce()
     expect(screen.getByText('Friday for six. Is that correct?')).toBeTruthy()
     fireEvent.keyDown(screen.getByRole('button', { name: 'Push to talk' }), { key: ' ' })
     expect(readbackSource.stop).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Playing read-back…')).toBeNull()
+    expect(screen.queryByText('Playing response…')).toBeNull()
     reply({ type: 'booking_draft', draft_version: 2 })
     expect(screen.queryByText('Friday for six. Is that correct?')).toBeNull()
     expect(pause).toHaveBeenCalledTimes(2)
@@ -132,13 +132,33 @@ describe('Recording console', () => {
     reply({ type: 'booking_readback_audio', turn_id: 'first', draft_version: 2, mp3_base64: 'SUQz' })
     expect(screen.queryByLabelText('Booking read-back audio')).toBeNull()
     reply({ type: 'booking_readback_audio_error', turn_id: 'correction', draft_version: 2 })
-    expect(screen.getByText('Read-back audio is unavailable.')).toBeTruthy()
-    reply({ type: 'booking_confirmation', draft_version: 1, status: 'confirmed' })
+    expect(screen.getByText('Booking read-back audio is unavailable.')).toBeTruthy()
+    reply({ type: 'booking_confirmation', turn_id: 'stale-yes', draft_version: 1, status: 'confirmed' })
     expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
-    reply({ type: 'booking_confirmation', draft_version: 2, status: 'confirmed' })
+    reply({ type: 'booking_confirmation', turn_id: 'yes', draft_version: 2, status: 'confirmed', text: 'Thank you.' })
     expect(screen.getByText('Booking draft confirmed.')).toBeTruthy()
+    reply({ type: 'booking_confirmation_audio', turn_id: 'yes', draft_version: 2, mp3_base64: 'SUQz' })
+    expect(screen.getByLabelText('Booking confirmation audio')).toBeTruthy()
     act(() => { socket.dispatchEvent(new Event('close')) })
     expect(screen.queryByText('Booking draft confirmed.')).toBeNull()
+    pause.mockRestore()
+  })
+
+  it('displays the missing-detail question and its audio', () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const { unmount } = render(<RecordingConsole />)
+    const socket = FakeSocket.instances[0]
+    act(() => {
+      for (const event of [
+        { type: 'booking_question', turn_id: 'first', draft_version: 1, text: 'What time would you like?' },
+        { type: 'booking_question_audio', turn_id: 'first', draft_version: 1, mp3_base64: 'SUQz' },
+      ]) {
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+      }
+    })
+    expect(screen.getByText('What time would you like?')).toBeTruthy()
+    expect(screen.getByLabelText('Booking question audio')).toBeTruthy()
+    unmount()
     pause.mockRestore()
   })
 

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 
 type ConnectionStatus = 'Connecting' | 'Connected' | 'Disconnected' | 'Connection failed'
-type BookingReadback = {
+type BookingResponse = {
   version: number
   turnId: string
   text: string
-  status: 'pending' | 'confirmed' | 'declined'
+  kind: 'booking_question' | 'booking_readback' | 'booking_confirmation'
+  status?: 'confirmed' | 'declined'
   audio?: { phase: 'ready'; base64: string } | { phase: 'error' }
 }
 
 export function useBackendConnection() {
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
-  const [readback, setReadback] = useState<BookingReadback | null>(null)
+  const [response, setResponse] = useState<BookingResponse | null>(null)
   const [attempt, setAttempt] = useState(0)
   const currentSocket = useRef<WebSocket | null>(null)
 
@@ -29,11 +30,11 @@ export function useBackendConnection() {
 
     const onOpen = () => setStatus('Connected')
     const onError = () => {
-      setReadback(null)
+      setResponse(null)
       setStatus('Connection failed')
     }
     const onClose = () => {
-      setReadback(null)
+      setResponse(null)
       setStatus((current) => current === 'Connection failed' ? current : 'Disconnected')
     }
     const onMessage = ({ data }: MessageEvent) => {
@@ -45,28 +46,35 @@ export function useBackendConnection() {
         return
       }
       if (reply?.type === 'booking_draft_error') {
-        setReadback((current) => current?.status === 'pending' ? null : current)
+        setResponse((current) => current?.kind === 'booking_confirmation' ? current : null)
         return
       }
       const version = reply?.draft_version
       if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) return
-      if (reply.type === 'booking_draft') {
-        setReadback((current) => current?.version === version ? current : null)
-      } else if (reply.type === 'booking_readback' && typeof reply.text === 'string' && reply.text.trim()) {
-        if (typeof reply.turn_id !== 'string') return
-        setReadback({ version, turnId: reply.turn_id, text: reply.text, status: 'pending' })
-      } else if (reply.type === 'booking_readback_audio' || reply.type === 'booking_readback_audio_error') {
-        const audio: BookingReadback['audio'] = reply.type === 'booking_readback_audio'
-          ? typeof reply.mp3_base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(reply.mp3_base64)
-            ? { phase: 'ready', base64: reply.mp3_base64 }
-            : { phase: 'error' }
-          : { phase: 'error' }
-        setReadback((current) => current?.version === version &&
-          current.turnId === reply.turn_id && current.status === 'pending'
-          ? { ...current, audio }
+      const { type, turn_id: turnId, text, status, mp3_base64: base64 } = reply
+      if (type === 'booking_draft') {
+        setResponse((current) => current?.version === version ? current : null)
+      } else if ((type === 'booking_readback' || type === 'booking_question') && typeof text === 'string' && text.trim()) {
+        if (typeof turnId !== 'string') return
+        setResponse({ version, turnId, text, kind: type })
+      } else if (type === 'booking_confirmation' && (status === 'confirmed' || status === 'declined')) {
+        if (typeof turnId !== 'string') return
+        const message = typeof text === 'string' && text.trim() ? text : ''
+        setResponse((current) => current?.version === version && current.kind === 'booking_readback'
+          ? { version, turnId, text: message, kind: type, status }
           : current)
-      } else if (reply.type === 'booking_confirmation' && (reply.status === 'confirmed' || reply.status === 'declined')) {
-        setReadback((current) => current?.version === version ? { ...current, status: reply.status } : current)
+      } else if (typeof type === 'string' && (type.endsWith('_audio') || type.endsWith('_audio_error'))) {
+        setResponse((current) => {
+          if (!current || current.version !== version || current.turnId !== turnId) return current
+          if (type === `${current.kind}_audio_error`) return { ...current, audio: { phase: 'error' } }
+          if (type === `${current.kind}_audio`) {
+            const audio = typeof base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+              ? { phase: 'ready' as const, base64 }
+              : { phase: 'error' as const }
+            return { ...current, audio }
+          }
+          return current
+        })
       }
     }
 
@@ -85,10 +93,10 @@ export function useBackendConnection() {
   }, [attempt])
 
   function reconnect() {
-    setReadback(null)
+    setResponse(null)
     setStatus('Connecting')
     setAttempt((current) => current + 1)
   }
 
-  return { status, reconnect, socket: currentSocket, readback }
+  return { status, reconnect, socket: currentSocket, response }
 }

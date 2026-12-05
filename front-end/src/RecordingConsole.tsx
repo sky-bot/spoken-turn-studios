@@ -16,14 +16,14 @@ export function RecordingConsole() {
   const busy = state.phase === 'recording' || finishing
   const readbackPlayer = useRef<HTMLAudioElement | null>(null)
   const [interruptedReadbackId, setInterruptedReadbackId] = useState<string>()
-  const readback = connection.readback
-  const readbackAudio = readback?.status === 'pending' && readback.audio?.phase === 'ready'
-    ? readback.audio.base64
-    : undefined
+  const response = connection.response
+  const responseAudio = response?.audio?.phase === 'ready' ? response.audio.base64 : undefined
+  const responseTitle = response?.kind === 'booking_readback' ? 'Booking read-back'
+    : response?.kind === 'booking_question' ? 'Booking question' : 'Booking confirmation'
   const autoplay = useReadbackAutoplay(
     microphone.audioContext,
-    !busy && microphone.status === 'active' && interruptedReadbackId !== readback?.turnId ? readbackAudio : undefined,
-    readback?.turnId,
+    !busy && microphone.status === 'active' && interruptedReadbackId !== response?.turnId ? responseAudio : undefined,
+    response?.turnId,
   )
   const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
     readbackPlayer.current = player
@@ -36,7 +36,7 @@ export function RecordingConsole() {
   function startRecording() {
     autoplay.stop()
     readbackPlayer.current?.pause()
-    setInterruptedReadbackId(readback?.turnId)
+    setInterruptedReadbackId(response?.turnId)
     return recording.start()
   }
 
@@ -135,28 +135,28 @@ export function RecordingConsole() {
             </div>
           )}
           <div aria-live="polite">
-            {connection.readback && (
-              <section className="booking-draft" aria-labelledby="booking-readback-title">
-                <h3 id="booking-readback-title">Booking read-back</h3>
-                <p>{connection.readback.text}</p>
-                {readbackAudio && (
+            {response && (
+              <section className="booking-draft" aria-labelledby="booking-response-title">
+                <h3 id="booking-response-title">{responseTitle}</h3>
+                {response.text && <p>{response.text}</p>}
+                {responseAudio && (
                   <audio
-                    key={connection.readback.turnId}
-                    aria-label="Booking read-back audio"
+                    key={response.turnId}
+                    aria-label={`${responseTitle} audio`}
                     ref={attachReadbackPlayer}
-                    src={`data:audio/mpeg;base64,${readbackAudio}`}
+                    src={`data:audio/mpeg;base64,${responseAudio}`}
                     controls={!busy && !autoplay.playing}
                     onPlay={autoplay.stop}
                   />
                 )}
-                {autoplay.playing && <p className="hint">Playing read-back…</p>}
-                {connection.readback.status === 'pending' && connection.readback.audio?.phase === 'error' && (
-                  <p className="hint">Read-back audio is unavailable.</p>
+                {autoplay.playing && <p className="hint">Playing response…</p>}
+                {response.audio?.phase === 'error' && (
+                  <p className="hint">{responseTitle} audio is unavailable.</p>
                 )}
                 <p className="hint">
-                  {connection.readback.status === 'pending' && 'Say “Yes” or “No” in a separate recording.'}
-                  {connection.readback.status === 'confirmed' && 'Booking draft confirmed.'}
-                  {connection.readback.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
+                  {response.kind === 'booking_readback' && 'Say “Yes” or “No” in a separate recording.'}
+                  {response.status === 'confirmed' && 'Booking draft confirmed.'}
+                  {response.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
                 </p>
               </section>
             )}

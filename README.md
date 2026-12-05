@@ -55,6 +55,8 @@ When all four fields are present, the console shows the **Booking read-back**. I
 
 Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
+Try saying “Friday for four, under Priya” without a time. The console shows and speaks a question about the missing time. Answer “Seven p.m.” in a new turn. The receptionist keeps the earlier details and reads back the completed draft. Say “Yes” to hear a draft acknowledgment. The same flow asks about the date, party size, or guest name when those details are missing.
+
 To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
 
 ## Run tests
