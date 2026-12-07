@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
@@ -7,8 +7,13 @@ import { useRecording } from './useRecording'
 import { RecordingPlayback } from './RecordingPlayback'
 import { TurnTimings } from './TurnTimings'
 
-export function RecordingConsole() {
-  const connection = useBackendConnection()
+export function RecordingConsole({ authorized, onAuthRequired, accountControls, accountStatus }: {
+  authorized: boolean
+  onAuthRequired: () => void
+  accountControls?: ReactNode
+  accountStatus?: ReactNode
+}) {
+  const connection = useBackendConnection(authorized)
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, bookingDraft, timing } = recording
@@ -46,17 +51,21 @@ export function RecordingConsole() {
         <div className="masthead-inner">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
           <p className="brand">Spoken Turn Studios</p>
+          {accountControls}
         </div>
       </header>
       <main>
         <h1>Recording console</h1>
         <p className="intro">Capture a voice turn and play back the server’s recording.</p>
+        {accountStatus}
         <section className="recorder" aria-labelledby="recording-title">
           <header className="recording-header">
             <h2 id="recording-title">Microphone test</h2>
             <div className="connection-controls">
-              <p className="connection" data-status={connection.status} role="status">{connection.status}</p>
-              {(connection.status === 'Disconnected' || connection.status === 'Connection failed') && (
+              <p className="connection" data-status={connection.status} role="status">
+                {authorized ? connection.status : 'Sign in to connect'}
+              </p>
+              {authorized && (connection.status === 'Disconnected' || connection.status === 'Connection failed') && (
                 <button type="button" onClick={connection.reconnect}>Reconnect</button>
               )}
             </div>
@@ -66,10 +75,11 @@ export function RecordingConsole() {
             <label className="recording-state" htmlFor="input-level">Microphone level</label>
             <meter id="input-level" min={0} max={100} value={microphone.level} />
             <button
+              id="enable-microphone"
               className="primary-control"
               type="button"
               disabled={microphone.status === 'requesting'}
-              onClick={microphone.status === 'active' ? microphone.disable : microphone.enable}
+              onClick={!authorized ? onAuthRequired : microphone.status === 'active' ? microphone.disable : microphone.enable}
             >
               {microphone.status === 'active' ? 'Disable microphone' :
                 microphone.status === 'requesting' ? 'Requesting access…' : 'Enable microphone'}
@@ -92,22 +102,23 @@ export function RecordingConsole() {
                 className="push-to-talk"
                 type="button"
                 aria-describedby="push-to-talk-help"
-                disabled={connection.status !== 'Connected' || microphone.status !== 'active' || finishing}
+                disabled={authorized && (connection.status !== 'Connected' || microphone.status !== 'active' || finishing)}
+                onClick={!authorized ? onAuthRequired : undefined}
                 onPointerDown={(event) => {
-                  if (event.button === 0 && event.isPrimary !== false && startRecording()) {
+                  if (authorized && event.button === 0 && event.isPrimary !== false && startRecording()) {
                     event.currentTarget.setPointerCapture(event.pointerId)
                   }
                 }}
                 onPointerUp={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId)) recording.stop()
+                  if (authorized && event.currentTarget.hasPointerCapture(event.pointerId)) recording.stop()
                 }}
                 onPointerCancel={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId)) recording.stop()
+                  if (authorized && event.currentTarget.hasPointerCapture(event.pointerId)) recording.stop()
                 }}
                 onLostPointerCapture={recording.stop}
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={(event) => {
-                  if (event.key !== ' ') return
+                  if (!authorized || event.key !== ' ') return
                   event.preventDefault()
                   if (!event.repeat) startRecording()
                 }}
