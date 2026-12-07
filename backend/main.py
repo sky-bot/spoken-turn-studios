@@ -5,9 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from accounts import configured_frontend_origin, current_account, origin_allowed, router as accounts_router
 from audio_turn import AudioTurnSession, CompletedTurn
 from booking_confirmation import BookingConfirmation, BookingReadback, confirmation_decision
-from booking_draft import BookingDraftSession, BookingExtractionError, BookingExtractor, BookingField, configured_booking_extractor
+from booking_draft import (
+    BookingDraftSession, BookingExtractionError, BookingExtractor, BookingField, configured_booking_extractor,
+)
+from database import configured_sessions
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
 from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
@@ -23,10 +27,14 @@ async def lifespan(app: FastAPI):
         app.state.transcriber = transcriber
         app.state.booking_extractor = booking_extractor
         app.state.synthesizer = synthesizer
-        yield
+        app.state.frontend_origin = configured_frontend_origin()
+        with configured_sessions() as account_sessions:
+            app.state.account_sessions = account_sessions
+            yield
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(accounts_router)
 
 BOOKING_QUESTIONS: dict[BookingField, str] = {
     "date": "What day would you like to book for?",
@@ -43,6 +51,12 @@ def health() -> dict[str, str]:
 
 @app.websocket("/ws")
 async def audio_turn(websocket: WebSocket) -> None:
+    async def signed_in() -> bool:
+        return await asyncio.to_thread(current_account, websocket) is not None
+
+    if not origin_allowed(websocket) or not await signed_in():
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     session = AudioTurnSession()
     draft_session = BookingDraftSession()
@@ -70,7 +84,7 @@ async def audio_turn(websocket: WebSocket) -> None:
             result = {"type": f"{event_type}_audio_error"}
 
         async with send_lock:
-            if latest_turn_id == turn_id:
+            if latest_turn_id == turn_id and await signed_in():
                 try:
                     await websocket.send_json({**result, "turn_id": turn_id, "draft_version": version})
                 except WebSocketDisconnect:
@@ -114,6 +128,8 @@ async def audio_turn(websocket: WebSocket) -> None:
             await previous_turn
 
         async with send_lock:
+            if not await signed_in():
+                return
             if decision is None:
                 confirmation.pending = None
                 if update is None:
@@ -179,6 +195,8 @@ async def audio_turn(websocket: WebSocket) -> None:
 
         try:
             async with send_lock:
+                if not await signed_in():
+                    return
                 await websocket.send_json(result)
             if booking_extractor is not None:
                 await send_booking_draft(booking_extractor, turn_id, text, previous_turn, turn_readback, turn_requested_field)
@@ -195,6 +213,10 @@ async def audio_turn(websocket: WebSocket) -> None:
             if chunk is not None:
                 response = session.receive_pcm(chunk)
             else:
+                if not await signed_in():
+                    async with send_lock:
+                        await websocket.close(code=1008)
+                    return
                 response = session.receive_control(message["text"])
 
             if isinstance(response, CompletedTurn):

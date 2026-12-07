@@ -2,21 +2,36 @@ import asyncio
 import struct
 import wave
 from io import BytesIO
+from time import time
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
+from accounts import SESSION_COOKIE, token_hash
 from booking_draft import BookingExtractionError, BookingUpdate
+from database import Account, AccountSession
 from main import app
 from speech_synthesis import SynthesisError
 from transcription import TranscriptionError
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
+def client(account_database):
     with TestClient(app) as client:
         app.state.booking_extractor = None
+        account_id = uuid4()
+        token = str(uuid4())
+        with app.state.account_sessions() as session:
+            session.add(Account(
+                id=account_id, username="Tester", username_key="tester", email="guest@example.com",
+                password_hash="unused",
+            ))
+            session.flush()
+            session.add(AccountSession(token_hash=token_hash(token), account_id=account_id, expires_at=int(time()) + 3600))
+            session.commit()
+        client.cookies.set(SESSION_COOKIE, token)
         yield client
 
 
@@ -35,6 +50,58 @@ def test_accepts_valid_turn(client, turn_start):
     with client.websocket_connect("/ws") as ws:
         ws.send_json(turn_start)
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-001"}
+
+
+def test_signout_suppresses_inflight_booking_question_audio(client, turn_start):
+    class FakeTranscriber:
+        name = "Test recognizer"
+
+        async def transcribe(self, wav):
+            return "Friday for four under Priya."
+
+    class FakeExtractor:
+        async def extract(self, transcript, requested_field=None):
+            return BookingUpdate(date="Friday", time=None, party_size=4, guest_name="Priya", unclear_fields=[])
+
+    class PausedSynthesizer:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        task = None
+
+        async def synthesize_mp3(self, text):
+            self.task = asyncio.current_task()
+            self.started.set()
+            await self.release.wait()
+            return b"ID3"
+
+        async def finish(self):
+            self.release.set()
+            assert self.task is not None
+            await asyncio.wait_for(self.task, timeout=5)
+
+    synthesizer = PausedSynthesizer()
+    app.state.transcriber = FakeTranscriber()
+    app.state.booking_extractor = FakeExtractor()
+    app.state.synthesizer = synthesizer
+
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(turn_start)
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_start["turn_id"], "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        ws.receive_bytes()
+        assert ws.receive_json()["type"] == "transcript"
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["type"] == "booking_question"
+        client.portal.call(asyncio.wait_for, synthesizer.started.wait(), 5)
+
+        assert client.post("/auth/logout").status_code == 204
+        client.portal.call(synthesizer.finish)
+        ws.send_json({**turn_start, "turn_id": "next"})
+        with pytest.raises(WebSocketDisconnect) as disconnected:
+            ws.receive_json()
+        assert disconnected.value.code == 1008
 
 
 @pytest.mark.parametrize(
