@@ -24,6 +24,7 @@ export function useMicrophone() {
   const [error, setError] = useState('')
   const stop = useRef<(() => void) | null>(null)
   const capture = useRef<PcmCapture | null>(null)
+  const audioContext = useRef<AudioContext | null>(null)
 
   useEffect(() => () => stop.current?.(), [])
 
@@ -67,6 +68,7 @@ export function useMicrophone() {
         track.stop()
       })
       if (context && context.state !== 'closed') void context.close().catch(() => {})
+      if (audioContext.current === context) audioContext.current = null
       if (stop.current === release) stop.current = null
     }
 
@@ -104,6 +106,7 @@ export function useMicrophone() {
       worklet.connect(context.destination)
       await context.resume()
       if (stopped) return
+      audioContext.current = context
       capture.current = { port: worklet.port, sampleRate: context.sampleRate }
 
       function measure() {
@@ -124,5 +127,5 @@ export function useMicrophone() {
     }
   }
 
-  return { status, level, error, enable, disable, capture }
+  return { status, level, error, enable, disable, capture, audioContext }
 }

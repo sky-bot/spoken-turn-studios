@@ -103,7 +103,7 @@ class BookingExtractionError(Exception):
 
 
 class BookingExtractor(Protocol):
-    async def extract(self, transcript: str) -> BookingUpdate: ...
+    async def extract(self, transcript: str, requested_field: BookingField | None = None) -> BookingUpdate: ...
 
 
 class OllamaBookingExtractor:
@@ -112,14 +112,21 @@ class OllamaBookingExtractor:
         self._chat_url = f"{base_url.rstrip('/')}/api/chat"
         self._model = model
 
-    async def extract(self, transcript: str) -> BookingUpdate:
+    async def extract(self, transcript: str, requested_field: BookingField | None = None) -> BookingUpdate:
+        prompt = SYSTEM_PROMPT
+        if requested_field is not None:
+            prompt += (
+                f"\nThe receptionist just asked for {requested_field}. "
+                "A short answer may supply that field without repeating its label. "
+                "Apply the same validation rules and keep any other explicitly supplied details."
+            )
         try:
             response = await self._client.post(
                 self._chat_url,
                 json={
                     "model": self._model,
                     "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": prompt},
                         {"role": "user", "content": transcript},
                     ],
                     "stream": False,

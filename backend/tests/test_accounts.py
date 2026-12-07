@@ -104,7 +104,6 @@ def test_username_migration_preserves_accounts_with_legacy_duplicate_names(tmp_p
     url = sa.URL.create("sqlite", database=(tmp_path / "legacy.sqlite3").as_posix())
     monkeypatch.setenv("DATABASE_URL", str(url))
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     command.upgrade(config, "0002_add_account_access")
     ids = sorted((uuid4(), uuid4()))
     digest = PasswordHasher().hash(SIGNUP["password"])

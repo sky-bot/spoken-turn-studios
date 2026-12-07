@@ -95,7 +95,7 @@ Begin booking as soon as the caller confirms. If the request remains pending aft
 
 ## 11. Replaceable providers and evidence
 
-Plan for Deepgram streaming recognition, Ollama inference, and ElevenLabs streaming synthesis. Keep provider-specific messages and completion semantics inside adapters. Use test fakes to exercise turn timing and failures deterministically. To evaluate an actual replacement recognizer, replay common audio samples and compare output with reference transcripts. Verify current provider documentation before implementing each integration.
+Plan for Deepgram streaming recognition and Ollama inference. The demo uses Deepgram Aura-2's REST API for read-back synthesis and plays the complete MP3 in the browser. Keep provider-specific messages and completion semantics inside adapters. Use test fakes to exercise turn timing and failures deterministically. To evaluate an actual replacement recognizer, replay common audio samples and compare output with reference transcripts. Verify current provider documentation before implementing each integration.
 
 **Development environment.** Windows 11, Intel i7-1370P, 32 GB RAM, Intel Iris Xe integrated graphics. Use `http://127.0.0.1:11434` for local Ollama requests. Python, FastAPI, AsyncIO, React, and Pytest are the proposed implementation stack. Docker and Pipecat can be introduced at later milestones. Long-running scripts should show progress bars.
 

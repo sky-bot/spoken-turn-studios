@@ -13,5 +13,4 @@ def account_database(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", str(url))
     monkeypatch.setenv("FRONTEND_ORIGIN", "http://127.0.0.1:5173")
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     command.upgrade(Config(str(config)), "head")
