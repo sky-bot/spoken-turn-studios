@@ -310,3 +310,6 @@ button:focus-visible { outline: 2px solid #496385; outline-offset: 3px; }
   .recording-stage { padding-block: 2.4rem; }
   .recording-footer { align-items: flex-start; flex-direction: column; }
 }
+.demo-capacity { width: 100%; margin-top: 1rem; border-collapse: collapse; text-align: left; }
+.demo-capacity caption { text-align: left; font-weight: 600; }
+.demo-capacity th, .demo-capacity td { border-bottom: 1px solid #e4ebf4; padding: .35rem .25rem; }

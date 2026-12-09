@@ -59,6 +59,18 @@ class MockReservationService:
         with self._lock:
             return self._inventory(self.today())
 
+    def reset(self) -> list[DayCapacity]:
+        with self._lock:
+            today = self.today()
+            for offset in range(BOOKING_WINDOW_DAYS + 1):
+                self._reservations.pop(today + timedelta(days=offset), None)
+            # Keep attempt outcomes as receipts. A retry must never recreate a cleared booking.
+            return self._inventory(today)
+
+    def is_active(self, day: date, reservation_id: str) -> bool:
+        with self._lock:
+            return any(item.id == reservation_id for item in self._reservations.get(day, ()))
+
     def _inventory(self, today: date) -> list[DayCapacity]:
         days = []
         for offset in range(BOOKING_WINDOW_DAYS + 1):

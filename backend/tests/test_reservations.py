@@ -75,6 +75,21 @@ def test_concurrent_distinct_attempts_cannot_both_claim_the_last_capacity():
         assert service.book(key, request(TODAY, 2)) is result
 
 
+def test_reset_preserves_past_reservations_and_does_not_recreate_cleared_attempts():
+    today = TODAY
+    service = MockReservationService(lambda: today)
+    past = service.book("past", request(TODAY, 2))
+    today += timedelta(days=1)
+    current = service.book("current", request(today, 4))
+    assert isinstance(past, Reservation)
+    assert isinstance(current, Reservation)
+    assert all((day.reservations, day.guests) == (5, 20) for day in service.reset())
+    assert service.is_active(TODAY, past.id)
+    assert service.book("current", request(today, 4)) == current
+    assert not service.is_active(today, current.id)
+    assert service.check(today, 20).status == "available"
+
+
 def test_booking_session_is_scoped_to_sign_in_and_expires_after_disconnect():
     clock = 0.0
     calls = BookingCalls(clock=lambda: clock, ttl=10)
