@@ -45,3 +45,8 @@ export function accountError(error: unknown) {
 export const login = (credentials: Record<string, string>) => post<Account>('login', credentials)
 export const signup = (credentials: Record<string, string>) => post<Account>('signup', credentials)
 export const logout = () => post<void>('logout')
+
+export type DayCapacity = { date: string; reservations: number; guests: number }
+
+export const loadDemoInventory = () => request<DayCapacity[]>('demo-reservations')
+export const resetDemoInventory = () => post<DayCapacity[]>('demo-reservations/reset')
