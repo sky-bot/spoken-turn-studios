@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { readBookingDraft, type BookingDraft } from './bookingDraft'
 
 type ConnectionStatus = 'Connecting' | 'Connected' | 'Disconnected' | 'Connection failed'
 type BookingResponse = {
@@ -8,21 +9,32 @@ type BookingResponse = {
   kind: 'booking_question' | 'booking_readback' | 'booking_confirmation' | 'booking_response'
   status?: 'confirmed' | 'declined'
   reservationId?: string
+  restored?: boolean
   audio?: { phase: 'ready'; base64: string } | { phase: 'error' }
 }
+
+export type BookingTraceEvent = { at: string; event: string; attempt_id: string; reservation_id?: string }
 
 export function useBackendConnection(enabled: boolean) {
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
   const [response, setResponse] = useState<BookingResponse | null>(null)
   const [attempt, setAttempt] = useState(0)
   const currentSocket = useRef<WebSocket | null>(null)
+  const callId = useRef('')
+  const [restoredDraft, setRestoredDraft] = useState<BookingDraft | null>(null)
+  const [resumed, setResumed] = useState(false)
+  const [trace, setTrace] = useState<BookingTraceEvent[]>([])
+  const [demo, setDemo] = useState<'hidden' | 'ready' | 'arming' | 'armed'>('hidden')
+
   useEffect(() => {
     if (!enabled) return
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const backendUrl = import.meta.env.VITE_BACKEND_WS_URL || `${protocol}//${window.location.host}/ws`
     let socket: WebSocket
     try {
-      socket = new WebSocket(backendUrl)
+      const backendUrl = new URL(import.meta.env.VITE_BACKEND_WS_URL || `${protocol}//${window.location.host}/ws`)
+      callId.current ||= crypto.randomUUID()
+      backendUrl.searchParams.set('call_id', callId.current)
+      socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'
     } catch {
       setStatus('Connection failed')
@@ -47,6 +59,21 @@ export function useBackendConnection(enabled: boolean) {
       } catch {
         return
       }
+      if (reply?.type === 'booking_session') {
+        setResumed(reply.resumed === true)
+        if (!reply.resumed) setTrace([])
+        setDemo(reply.demo_disconnect ? 'ready' : 'hidden')
+        return
+      }
+      if (reply?.type === 'demo_disconnect_armed') {
+        setDemo('armed')
+        return
+      }
+      if (reply?.type === 'booking_trace' && Array.isArray(reply.events)) {
+        setTrace(reply.events.filter((event: BookingTraceEvent) =>
+          event && typeof event.event === 'string' && typeof event.at === 'string' && typeof event.attempt_id === 'string'))
+        return
+      }
       if (reply?.type === 'booking_draft_error') {
         setResponse((current) => current?.kind === 'booking_confirmation' ? current : null)
         return
@@ -55,17 +82,19 @@ export function useBackendConnection(enabled: boolean) {
       if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) return
       const { type, turn_id: turnId, text, status, mp3_base64: base64 } = reply
       if (type === 'booking_draft') {
+        setRestoredDraft(reply.restored ? readBookingDraft(reply.draft) : null)
         setResponse((current) => current?.version === version ? current : null)
       } else if ((type === 'booking_readback' || type === 'booking_question' || type === 'booking_response')
         && typeof text === 'string' && text.trim()) {
         if (typeof turnId !== 'string') return
         const reservationId = status === 'booked' ? reply.reservation_id : undefined
         if (status === 'booked' && (typeof reservationId !== 'string' || !reservationId)) return
-        setResponse({ version, turnId, text, kind: type, reservationId })
+        setResponse({ version, turnId, text, kind: type, reservationId, restored: reply.restored === true })
       } else if (type === 'booking_confirmation' && (status === 'confirmed' || status === 'declined')) {
         if (typeof turnId !== 'string') return
         const message = typeof text === 'string' && text.trim() ? text : ''
-        setResponse((current) => current?.version === version && current.kind === 'booking_readback'
+        setResponse((current) => (reply.restored && status === 'declined') ||
+          (current?.version === version && current.kind === 'booking_readback')
           ? { version, turnId, text: message, kind: type, status }
           : current)
       } else if (typeof type === 'string' && (type.endsWith('_audio') || type.endsWith('_audio_error'))) {
@@ -99,9 +128,18 @@ export function useBackendConnection(enabled: boolean) {
 
   function reconnect() {
     setResponse(null)
+    setResumed(false)
+    setRestoredDraft(null)
+    setDemo('hidden')
     setStatus('Connecting')
     setAttempt((current) => current + 1)
   }
 
-  return { status, reconnect, socket: currentSocket, response }
+  function armDemoDisconnect() {
+    if (demo !== 'ready' || currentSocket.current?.readyState !== WebSocket.OPEN) return
+    currentSocket.current.send(JSON.stringify({ type: 'demo_disconnect_after_booking' }))
+    setDemo('arming')
+  }
+
+  return { status, reconnect, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect }
 }

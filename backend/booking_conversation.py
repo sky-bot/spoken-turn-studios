@@ -1,4 +1,5 @@
-from datetime import date
+from collections import deque
+from datetime import UTC, date, datetime
 
 from booking_confirmation import BookingConfirmation, BookingReadback, ConfirmationDecision
 from booking_dates import resolve_booking_date, spoken_date
@@ -21,6 +22,15 @@ class BookingConversation:
         self.draft = BookingDraftSession()
         self.confirmation = BookingConfirmation()
         self.requested_field: BookingField | None = None
+        self.last_attempt: str | None = None
+        self.trace: deque[dict] = deque(maxlen=40)
+
+    def record(self, event: str, **details) -> None:
+        if self.last_attempt is not None:
+            self.trace.append({
+                "event": event, "at": datetime.now(UTC).isoformat(),
+                "attempt_id": self.last_attempt, **details,
+            })
 
     def snapshot(self, turn_id: str) -> dict:
         fields = self.draft.draft.model_dump()
@@ -134,9 +144,19 @@ class BookingConversation:
 
     def _book(self, turn_id: str, readback: BookingReadback) -> dict | None:
         assert readback.request is not None
-        reservation = self.reservations.book(readback.attempt_id, readback.request)
+        self.last_attempt = readback.attempt_id
+        self.record("draft_confirmed", draft_version=readback.version, date=readback.request.date.isoformat(),
+                    party_size=readback.request.party_size)
+        self.record("booking_attempt")
+        try:
+            reservation = self.reservations.book(readback.attempt_id, readback.request)
+        except (ReservationServiceError, TimeoutError):
+            self.record("outcome_unknown")
+            raise
         if not isinstance(reservation, Reservation):
+            self.record("booking_rejected", status=reservation.status)
             return self._handle_unavailable(turn_id, readback.request.date, reservation)
+        self.record("reservation_committed", reservation_id=reservation.id)
         details = reservation.request
         guests = "guest" if details.party_size == 1 else "guests"
         text = (

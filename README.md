@@ -2,6 +2,8 @@
 
 A voice-first platform for building, testing, and tracing real-time AI agents.
 
+[Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
+
 ## Run locally
 
 You’ll need Python 3.14, Node.js 24 with npm, and a browser with microphone access. The commands below use PowerShell and start from the repository root.
@@ -75,6 +77,18 @@ The mock restaurant accepts bookings from today through 14 days from today, incl
 Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
 Try saying “Friday for four, under Priya” without a time. Answer the agent's follow-up with “Seven p.m.” The receptionist keeps the earlier details and reads back the completed draft. Say “Yes” to book and hear the result.
+
+### Replay the dropped booking
+
+Run the deterministic scenario from the repository root after installing the test dependencies. It needs no provider credentials.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest -q -s backend/tests/test_audio_turn.py::test_replay_dropped_booking
+```
+
+The command prints the trace and checks that reconnect recovered the committed reservation ID and that only one reservation consumed capacity.
+
+For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and start the backend. Sign in, enable the microphone, and collect the complete read-back. Click **Simulate disconnect after booking**, then say “Yes.” After the connection drops, click **Reconnect** in the same tab. The console replays the booked outcome, shows the reservation ID, and displays the attempt in **Call trace**. If a connection drops mid-recording, reconnect and repeat the interrupted turn. A disconnected call can be resumed for 30 minutes in the same tab and sign-in session while the backend stays running.
 
 ## Run tests
 
