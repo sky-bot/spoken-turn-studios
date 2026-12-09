@@ -55,6 +55,12 @@ class BookingDraftSession:
         proposed = update.grounded_in(transcript)
         changes = proposed.model_dump(exclude={"unclear_fields"}, exclude_none=True)
         changes.update(dict.fromkeys(update.unclear_fields))
+        self._replace(changes)
+
+    def propose_date(self, value: str) -> None:
+        self._replace({"date": value})
+
+    def _replace(self, changes: dict[str, object]) -> None:
         updated = self.draft.model_copy(update=changes)
         if updated != self.draft:
             self.draft = updated

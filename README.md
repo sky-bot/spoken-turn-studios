@@ -12,6 +12,7 @@ You’ll need Python 3.14, Node.js 24 with npm, and a browser with microphone ac
 Set-Location .\backend
 py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -47,7 +48,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, the **Account** menu contains **Profile**, **My reservations**, and **Sign out**. Enable the microphone and press **Push to talk** to start recording.
+Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, open **Account** to view your profile. Enable the microphone and press **Push to talk** to start recording.
 
 Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same origin.
 
@@ -63,19 +64,17 @@ To replace the speech recognizer, implement the `Transcriber` interface in `back
 
 With transcription enabled, run Ollama locally and make `qwen3:4b-instruct` available with `ollama pull qwen3:4b-instruct` if needed. FastAPI sends completed transcripts with reservation details to Ollama and handles standalone confirmations directly. You can override `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) and `OLLAMA_MODEL` in the backend environment or `backend/.env`.
 
-The **Booking draft** panel shows the working date, time, party size, and guest name for the current WebSocket connection. Try three turns: “Friday at 7 p.m.,” “For six, under Akash,” then “Actually, make that four.” The draft should keep Friday, 7 p.m., and Akash while changing the party size to four. An unclear correction such as “Change the time to eight” marks that field as **Missing**. Reconnecting starts a new draft.
+The **Booking draft** panel shows the date, time, party size, and guest name. Say “Tomorrow at 7 p.m. for six under Priya,” then “Actually, make that four.” Wait for the updated read-back before saying “Yes.” A successful mock reservation has a reservation ID and an audible outcome.
 
 In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`, the cumulative draft, and `draft_version`. The version starts at zero and increments when the draft changes. Updates are applied in spoken order even if providers finish out of order. If Ollama is unavailable, the server sends `booking_draft_error` and preserves the existing draft.
 
-When all four fields are present, the console shows the **Booking read-back**. In DevTools, the corresponding event is `booking_readback`. It contains the read-back text and `draft_version`. After you receive it, record a separate turn saying “Yes” or “No.” The backend sends `booking_confirmation` with `status` set to `confirmed` or `declined` for that version. If you correct a detail first, wait for the new read-back before confirming. The console shows whether the draft was confirmed or declined. Confirmation applies to the draft details and does not create a reservation.
+The mock restaurant accepts bookings from today through 14 days from today, inclusive, in `RESTAURANT_TIMEZONE` (default `Asia/Kolkata`). Each date has room for five bookings and 20 guests. When a day cannot fit the whole party, the service finds the earliest later date that can and the agent asks for fresh consent. The backend distinguishes `booking_confirmation` (consent) from `booking_response` (outcome). An attempt can consume capacity only once.
 
 #### Spoken read-back
 
 Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
-Try saying “Friday for four, under Priya” without a time. The console shows and speaks a question about the missing time. Answer “Seven p.m.” in a new turn. The receptionist keeps the earlier details and reads back the completed draft. Say “Yes” to hear a draft acknowledgment. The same flow asks about the date, party size, or guest name when those details are missing.
-
-To check connection recovery, stop the backend, wait for the console to show the disconnect, then restart the backend and select **Reconnect**.
+Try saying “Friday for four, under Priya” without a time. Answer the agent's follow-up with “Seven p.m.” The receptionist keeps the earlier details and reads back the completed draft. Say “Yes” to book and hear the result.
 
 ## Run tests
 

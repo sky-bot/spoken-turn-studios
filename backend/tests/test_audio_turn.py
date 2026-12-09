@@ -1,6 +1,7 @@
 import asyncio
 import struct
 import wave
+from datetime import date
 from io import BytesIO
 from time import time
 from uuid import uuid4
@@ -13,6 +14,7 @@ from accounts import SESSION_COOKIE, token_hash
 from booking_draft import BookingExtractionError, BookingUpdate
 from database import Account, AccountSession
 from main import app
+from reservations import MockReservationService
 from speech_synthesis import SynthesisError
 from transcription import TranscriptionError
 
@@ -21,6 +23,7 @@ from transcription import TranscriptionError
 def client(account_database):
     with TestClient(app) as client:
         app.state.booking_extractor = None
+        app.state.reservations = MockReservationService(lambda: date(2026, 12, 7))
         account_id = uuid4()
         token = str(uuid4())
         with app.state.account_sessions() as session:
@@ -381,6 +384,7 @@ def test_booking_draft_applies_turns_in_order_and_preserves_fields_on_failure(cl
 
         complete_turn(ws, 3)
         assert ws.receive_json()["type"] == "booking_draft_error"
+        assert ws.receive_json()["type"] == "booking_response"
         complete_turn(ws, 4)
         complete_turn(ws, 5)
         correction = ws.receive_json()
@@ -434,8 +438,8 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
     class FakeSynthesizer:
         async def synthesize_mp3(self, text):
             assert text in (
-                "Friday at 7 PM for 6 guests, under Akash. Is that correct?",
-                "Thank you. I've confirmed your booking details.",
+                "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct?",
+                "You're booked for Friday, December 11, 2026 at 7 PM for 4 guests, under Akash.",
             )
             if synthesis_fails:
                 raise SynthesisError("test failure")
@@ -458,7 +462,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         assert ws.receive_json()["type"] == "booking_draft"
         assert ws.receive_json() == {
             "type": "booking_readback", "turn_id": "first", "draft_version": 1,
-            "text": "Friday at 7 PM for 6 guests, under Akash. Is that correct?",
+            "text": "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct?",
         }
         audio = ws.receive_json()
         assert audio["draft_version"] == 1
@@ -473,7 +477,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         assert ws.receive_json()["draft"]["party_size"] == 4
         assert ws.receive_json() == {
             "type": "booking_readback", "turn_id": "correction", "draft_version": 2,
-            "text": "Friday at 7 PM for 4 guests, under Akash. Is that correct?",
+            "text": "Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Is that correct?",
         }
         early = ws.receive_json()
         assert (early["type"], early["turn_id"]) == ("booking_draft", "early-yes")
@@ -482,11 +486,13 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         assert ws.receive_json()["type"] == "booking_draft"
         assert ws.receive_json() == {
             "type": "booking_confirmation", "turn_id": "current-yes", "draft_version": 2, "status": "confirmed",
-            "text": "Thank you. I've confirmed your booking details.",
         }
+        result = ws.receive_json()
+        assert result["status"] == "booked"
+        assert result["reservation_id"]
         audio = ws.receive_json()
         assert (audio["turn_id"], audio["draft_version"]) == ("current-yes", 2)
-        assert audio["type"] == ("booking_confirmation_audio_error" if synthesis_fails else "booking_confirmation_audio")
+        assert audio["type"] == ("booking_response_audio_error" if synthesis_fails else "booking_response_audio")
 
         complete_turn(ws, "duplicate-yes")
         assert ws.receive_json()["type"] == "booking_draft"
