@@ -24,10 +24,12 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const response = connection.response
   const responseAudio = response?.audio?.phase === 'ready' ? response.audio.base64 : undefined
   const responseTitle = response?.kind === 'booking_readback' ? 'Booking read-back'
-    : response?.kind === 'booking_question' ? 'Booking question' : 'Booking confirmation'
+    : response?.kind === 'booking_question' ? 'Booking question'
+      : response?.kind === 'booking_response' ? 'Booking outcome' : 'Booking confirmation'
   const autoplay = useReadbackAutoplay(
     microphone.audioContext,
-    !busy && microphone.status === 'active' && interruptedReadbackId !== response?.turnId ? responseAudio : undefined,
+    !busy && microphone.status === 'active' && interruptedReadbackId !== response?.turnId
+      ? responseAudio : undefined,
     response?.turnId,
   )
   const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
@@ -41,6 +43,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   function startRecording() {
     autoplay.stop()
     readbackPlayer.current?.pause()
+    window.speechSynthesis?.cancel()
     setInterruptedReadbackId(response?.turnId)
     return recording.start()
   }
@@ -150,6 +153,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               <section className="booking-draft" aria-labelledby="booking-response-title">
                 <h3 id="booking-response-title">{responseTitle}</h3>
                 {response.text && <p>{response.text}</p>}
+                {response.reservationId && (
+                  <p className="hint">Reservation ID <code>{response.reservationId}</code></p>
+                )}
                 {responseAudio && (
                   <audio
                     key={response.turnId}
@@ -162,7 +168,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                 )}
                 {autoplay.playing && <p className="hint">Playing response…</p>}
                 {response.audio?.phase === 'error' && (
-                  <p className="hint">{responseTitle} audio is unavailable.</p>
+                  <>
+                    <p className="hint">{responseTitle} audio is unavailable.</p>
+                    {window.speechSynthesis && response.text && (
+                      <button type="button" disabled={busy} onClick={() => {
+                        window.speechSynthesis.cancel()
+                        window.speechSynthesis.speak(new SpeechSynthesisUtterance(response.text))
+                      }}>Play response with browser voice</button>
+                    )}
+                  </>
                 )}
                 <p className="hint">
                   {response.kind === 'booking_readback' && 'Say “Yes” or “No” in a separate recording.'}

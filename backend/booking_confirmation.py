@@ -1,7 +1,10 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
+from uuid import uuid4
 
+from booking_dates import spoken_date
 from booking_draft import BookingDraft
+from reservations import ReservationRequest
 
 ConfirmationDecision = Literal["confirmed", "declined"]
 
@@ -22,6 +25,8 @@ def confirmation_decision(transcript: str) -> ConfirmationDecision | None:
 class BookingReadback:
     version: int
     text: str
+    request: ReservationRequest | None = None
+    attempt_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 class BookingConfirmation:
@@ -29,18 +34,21 @@ class BookingConfirmation:
         self.pending: BookingReadback | None = None
         self.confirmed_version: int | None = None
 
-    def offer(self, draft: BookingDraft, version: int) -> BookingReadback | None:
+    def offer(
+        self, draft: BookingDraft, version: int, request: ReservationRequest | None = None, prefix: str = "",
+    ) -> BookingReadback | None:
         if self.confirmed_version == version or (self.pending and self.pending.version == version):
             return None
         if draft.date is None or draft.time is None or draft.party_size is None or draft.guest_name is None:
             return None
         guests = "guest" if draft.party_size == 1 else "guests"
+        date_label = spoken_date(request.date) if request else draft.date
         summary = (
-            f"{draft.date} at {draft.time} for {draft.party_size} {guests}, "
+            f"{date_label} at {draft.time} for {draft.party_size} {guests}, "
             f"under {draft.guest_name}"
         )
         separator = " " if summary.endswith(".") else ". "
-        self.pending = BookingReadback(version, f"{summary}{separator}Is that correct?")
+        self.pending = BookingReadback(version, f"{prefix}{summary}{separator}Is that correct?", request)
         return self.pending
 
     def answer(

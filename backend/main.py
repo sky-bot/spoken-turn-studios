@@ -5,13 +5,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from accounts import configured_frontend_origin, current_account, origin_allowed, router as accounts_router
+from accounts import (
+    configured_frontend_origin, current_account, origin_allowed, router as accounts_router,
+)
 from audio_turn import AudioTurnSession, CompletedTurn
-from booking_confirmation import BookingConfirmation, BookingReadback, confirmation_decision
+from booking_confirmation import BookingReadback, confirmation_decision
+from booking_conversation import BookingConversation
 from booking_draft import (
-    BookingDraftSession, BookingExtractionError, BookingExtractor, BookingField, configured_booking_extractor,
+    BookingExtractionError, BookingExtractor, BookingField, configured_booking_extractor,
 )
 from database import configured_sessions
+from reservations import configured_reservation_service
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
 from transcription import Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
@@ -28,6 +32,7 @@ async def lifespan(app: FastAPI):
         app.state.booking_extractor = booking_extractor
         app.state.synthesizer = synthesizer
         app.state.frontend_origin = configured_frontend_origin()
+        app.state.reservations = configured_reservation_service()
         with configured_sessions() as account_sessions:
             app.state.account_sessions = account_sessions
             yield
@@ -35,13 +40,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(accounts_router)
-
-BOOKING_QUESTIONS: dict[BookingField, str] = {
-    "date": "What day would you like to book for?",
-    "time": "What time would you like? Please include A.M. or P.M.",
-    "party_size": "How many guests will be in your party?",
-    "guest_name": "What name should I put on the booking?",
-}
 
 
 @app.get("/health")
@@ -59,8 +57,7 @@ async def audio_turn(websocket: WebSocket) -> None:
         return
     await websocket.accept()
     session = AudioTurnSession()
-    draft_session = BookingDraftSession()
-    confirmation = BookingConfirmation()
+    booking = BookingConversation(websocket.app.state.reservations)
     transcriber: Transcriber | None = websocket.app.state.transcriber
     booking_extractor: BookingExtractor | None = websocket.app.state.booking_extractor
     synthesizer: SpeechSynthesizer | None = getattr(websocket.app.state, "synthesizer", None)
@@ -68,7 +65,6 @@ async def audio_turn(websocket: WebSocket) -> None:
     pending: set[asyncio.Task[None]] = set()
     previous_draft_turn: asyncio.Task[None] | None = None
     readback_at_start: BookingReadback | None = None
-    requested_field: BookingField | None = None
     requested_field_at_start: BookingField | None = None
     latest_turn_id: str | None = None
     speech_task: asyncio.Task[None] | None = None
@@ -90,13 +86,13 @@ async def audio_turn(websocket: WebSocket) -> None:
                 except WebSocketDisconnect:
                     return
 
-    async def send_booking_response(event_type: str, turn_id: str, version: int, text: str, **details: str) -> None:
+    async def send_booking_response(event: dict) -> None:
         nonlocal speech_task
-        await websocket.send_json({
-            "type": event_type, "turn_id": turn_id, "draft_version": version, "text": text, **details,
-        })
-        if synthesizer is not None and latest_turn_id == turn_id:
-            speech_task = asyncio.create_task(send_booking_audio(synthesizer, event_type, turn_id, version, text))
+        await websocket.send_json(event)
+        if synthesizer is not None and latest_turn_id == event["turn_id"]:
+            speech_task = asyncio.create_task(send_booking_audio(
+                synthesizer, event["type"], event["turn_id"], event["draft_version"], event["text"],
+            ))
             pending.add(speech_task)
             speech_task.add_done_callback(pending.discard)
 
@@ -108,7 +104,6 @@ async def audio_turn(websocket: WebSocket) -> None:
         turn_readback: BookingReadback | None,
         turn_requested_field: BookingField | None,
     ):
-        nonlocal requested_field
         if not transcript.strip():
             if previous_turn is not None:
                 await previous_turn
@@ -130,46 +125,19 @@ async def audio_turn(websocket: WebSocket) -> None:
         async with send_lock:
             if not await signed_in():
                 return
-            if decision is None:
-                confirmation.pending = None
-                if update is None:
-                    await websocket.send_json({
-                        "type": "booking_draft_error", "turn_id": turn_id, "code": "booking_extraction_failed",
-                    })
-                    return
-                draft_session.apply(update, transcript)
-
-            version = draft_session.version
-            answered = decision is not None and confirmation.answer(turn_readback, version, decision)
-            fields = draft_session.draft.model_dump()
-            missing = [field for field in BOOKING_QUESTIONS if fields[field] is None]
-            await websocket.send_json({
-                "type": "booking_draft",
-                "turn_id": turn_id,
-                "draft": fields,
-                "missing_fields": missing,
-                "draft_version": version,
-            })
-            if answered and decision is not None:
-                text = (
-                    "Thank you. I've confirmed your booking details."
-                    if decision == "confirmed" else "What booking detail would you like to change?"
-                )
-                await send_booking_response("booking_confirmation", turn_id, version, text, status=decision)
-                return
-
-            if missing:
-                if latest_turn_id == turn_id:
-                    requested_field = missing[0]
-                    await send_booking_response(
-                        "booking_question", turn_id, version, BOOKING_QUESTIONS[requested_field], field=requested_field,
-                    )
-                return
-
-            requested_field = None
-            readback = confirmation.offer(draft_session.draft, version)
-            if readback is not None:
-                await send_booking_response("booking_readback", turn_id, readback.version, readback.text)
+            if decision is None and update is None:
+                booking.requested_field = None
+            events = booking.respond(turn_id, transcript, decision, update, turn_readback)
+            response = next((event for event in events if "text" in event), None)
+            if response and response["type"] == "booking_question" and latest_turn_id != turn_id:
+                response = None
+            if response:
+                booking.requested_field = response.get("field")
+            for event in events:
+                if "text" not in event:
+                    await websocket.send_json(event)
+            if response:
+                await send_booking_response(response)
 
     async def send_transcript(
         provider: Transcriber,
@@ -245,8 +213,8 @@ async def audio_turn(websocket: WebSocket) -> None:
             elif response is not None:
                 async with send_lock:
                     if response["type"] == "turn_started":
-                        readback_at_start = confirmation.pending
-                        requested_field_at_start = requested_field
+                        readback_at_start = booking.confirmation.pending
+                        requested_field_at_start = booking.requested_field
                         latest_turn_id = response["turn_id"]
                         if speech_task is not None:
                             speech_task.cancel()
