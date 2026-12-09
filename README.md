@@ -50,7 +50,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, open **Account** to view your profile. Enable the microphone and press **Push to talk** to start recording.
+Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, open **Account** to view your profile or the demo inventory. Enable the microphone and press **Push to talk** to start recording.
 
 Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same origin.
 
@@ -89,6 +89,8 @@ Run the deterministic scenario from the repository root after installing the tes
 The command prints the trace and checks that reconnect recovered the committed reservation ID and that only one reservation consumed capacity.
 
 For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and start the backend. Sign in, enable the microphone, and collect the complete read-back. Click **Simulate disconnect after booking**, then say “Yes.” After the connection drops, click **Reconnect** in the same tab. The console replays the booked outcome, shows the reservation ID, and displays the attempt in **Call trace**. If a connection drops mid-recording, reconnect and repeat the interrupted turn. A disconnected call can be resumed for 30 minutes in the same tab and sign-in session while the backend stays running.
+
+Open **Account → Demo inventory → Reset demo reservations** to clear the shared mock bookings for the active window. Confirm the reset to see all dates return to five reservations and 20 guests. Reservations outside that window are preserved. Restarting the backend clears all mock bookings and call sessions.
 
 ## Run tests
 

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AccountDialog, AccountModal } from './AccountDialog'
 import { accountError, loadAccount, logout, type Account } from './accountApi'
+import { DemoInventory } from './DemoInventory'
 import { RecordingConsole } from './RecordingConsole'
 
-type Intent = 'account' | 'record' | 'profile' | 'reservations'
+type Intent = 'account' | 'record' | 'profile' | 'reservations' | 'inventory'
 
 export function AccountConsole() {
   const [account, setAccount] = useState<Account | null>(null)
@@ -12,6 +13,7 @@ export function AccountConsole() {
   const [error, setError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [callNumber, setCallNumber] = useState(0)
   const menuButton = useRef<HTMLButtonElement>(null)
   const accountControlsRef = useRef<HTMLDivElement>(null)
   const authorized = account !== null
@@ -60,7 +62,7 @@ export function AccountConsole() {
     }
   }
 
-  function openAccountPanel(panel: 'profile' | 'reservations') {
+  function openAccountPanel(panel: 'profile' | 'reservations' | 'inventory') {
     menuButton.current?.focus()
     setMenuOpen(false)
     setIntent(panel)
@@ -86,6 +88,7 @@ export function AccountConsole() {
           <ul className="account-menu" id="account-menu" hidden={!menuOpen}>
             <li><button type="button" onClick={() => openAccountPanel('profile')}>Profile</button></li>
             <li><button type="button" onClick={() => openAccountPanel('reservations')}>My reservations</button></li>
+            <li><button type="button" onClick={() => openAccountPanel('inventory')}>Demo inventory</button></li>
             <li><button type="button" onClick={() => { void signOut() }}>Sign out</button></li>
           </ul>
         </>
@@ -95,7 +98,7 @@ export function AccountConsole() {
 
   return (
     <>
-      <RecordingConsole key={authorized ? account.id : 'guest'} authorized={authorized}
+      <RecordingConsole key={authorized ? `${account.id}:${callNumber}` : 'guest'} authorized={authorized}
         accountControls={accountControls} onAuthRequired={() => setIntent('record')}
         accountStatus={error ? <p role="alert" className="account-error">{error}</p> : undefined} />
       {intent && !authorized && (
@@ -115,6 +118,9 @@ export function AccountConsole() {
             <dd>{account.email}</dd>
           </dl>
         </AccountModal>
+      )}
+      {intent === 'inventory' && authorized && (
+        <DemoInventory close={() => setIntent(null)} onReset={() => setCallNumber(current => current + 1)} />
       )}
     </>
   )
