@@ -1,11 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from uuid import uuid4
 
 import pytest
 
 from booking_dates import resolve_booking_date
 from booking_conversation import BookingConversation
 from booking_draft import BookingUpdate
+from booking_sessions import BookingCalls
 from reservations import Availability, MockReservationService, Reservation, ReservationRequest
 
 
@@ -71,6 +73,25 @@ def test_concurrent_distinct_attempts_cannot_both_claim_the_last_capacity():
     assert Availability("unavailable", TODAY + timedelta(days=1)) in results
     for key, result in zip(("a", "b"), results, strict=True):
         assert service.book(key, request(TODAY, 2)) is result
+
+
+def test_booking_session_is_scoped_to_sign_in_and_expires_after_disconnect():
+    clock = 0.0
+    calls = BookingCalls(clock=lambda: clock, ttl=10)
+    service = MockReservationService(lambda: TODAY)
+    call_id = uuid4()
+    original, resumed = calls.attach("owner-a", call_id, service)
+    assert not resumed
+    calls.detach(original, original.generation)
+    other, resumed = calls.attach("owner-b", call_id, service)
+    assert not resumed and other is not original
+    clock = 9
+    restored, resumed = calls.attach("owner-a", call_id, service)
+    assert resumed and restored is original
+    calls.detach(restored, restored.generation)
+    clock = 19
+    fresh, resumed = calls.attach("owner-a", call_id, service)
+    assert not resumed and fresh is not original
 
 
 def test_declining_the_readback_does_not_consume_capacity():
