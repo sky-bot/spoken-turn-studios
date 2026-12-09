@@ -37,6 +37,13 @@ class Reservation:
     request: ReservationRequest
 
 
+@dataclass(frozen=True)
+class DayCapacity:
+    date: date
+    reservations: int
+    guests: int
+
+
 class ReservationServiceError(Exception):
     """The service could not determine the outcome of an operation."""
 
@@ -47,6 +54,21 @@ class MockReservationService:
         self._lock = Lock()
         self._reservations: dict[date, list[Reservation]] = defaultdict(list)
         self._attempts: dict[str, Reservation | Availability] = {}
+
+    def inventory(self) -> list[DayCapacity]:
+        with self._lock:
+            return self._inventory(self.today())
+
+    def _inventory(self, today: date) -> list[DayCapacity]:
+        days = []
+        for offset in range(BOOKING_WINDOW_DAYS + 1):
+            day = today + timedelta(days=offset)
+            reservations = self._reservations.get(day, ())
+            days.append(DayCapacity(
+                day, DAILY_RESERVATIONS - len(reservations),
+                DAILY_GUESTS - sum(reservation.request.party_size for reservation in reservations),
+            ))
+        return days
 
     def check(self, requested_date: date, party_size: int) -> Availability:
         with self._lock:

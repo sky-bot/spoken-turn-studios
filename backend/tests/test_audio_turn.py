@@ -1,4 +1,5 @@
 import asyncio
+import json
 import struct
 import wave
 from datetime import date
@@ -499,6 +500,102 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         # The next acknowledgement would instead be a duplicate confirmation if one was emitted.
         ws.send_json({**turn_start, "turn_id": "next"})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "next"}
+
+
+@pytest.fixture
+def scripted_booking(client, turn_start):
+    class Transcriber:
+        name = "Test recognizer"
+        texts = iter(["Today at 7 PM for six under Priya.", "Actually four.", "Yes.", "Yes."])
+
+        async def transcribe(self, wav):
+            return next(self.texts)
+
+    class Extractor:
+        async def extract(self, transcript, requested_field=None):
+            if transcript == "Actually four.":
+                return BookingUpdate(date=None, time=None, party_size=4, guest_name=None, unclear_fields=[])
+            return BookingUpdate(date="Today", time="7 PM", party_size=6, guest_name="Priya", unclear_fields=[])
+
+    class Synthesizer:
+        async def synthesize_mp3(self, text):
+            return b"ID3"
+
+    app.state.transcriber = Transcriber()
+    app.state.booking_extractor = Extractor()
+    app.state.synthesizer = Synthesizer()
+    app.state.demo_disconnect = True
+    path = f"/ws?call_id={uuid4()}"
+
+    def turn(ws, turn_id):
+        ws.send_json({**turn_start, "turn_id": turn_id})
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        assert ws.receive_json()["type"] == "transcript"
+
+    return path, turn
+
+
+def test_replay_dropped_booking(client, scripted_booking):
+    path, turn = scripted_booking
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json() == {"type": "booking_session", "resumed": False, "demo_disconnect": True}
+        for turn_id, size in (("details", 6), ("correction", 4)):
+            turn(ws, turn_id)
+            assert ws.receive_json()["draft"]["party_size"] == size
+            assert ws.receive_json()["type"] == "booking_readback"
+            assert ws.receive_json()["type"] == "booking_readback_audio"
+        ws.send_json({"type": "demo_disconnect_after_booking"})
+        assert ws.receive_json()["type"] == "demo_disconnect_armed"
+        turn(ws, "confirm")
+        with pytest.raises(WebSocketDisconnect) as disconnected:
+            ws.receive_json()
+        assert disconnected.value.code == 1012
+
+    capacity = app.state.reservations.inventory()[0]
+    assert (capacity.reservations, capacity.guests) == (4, 16)
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json()["resumed"]
+        assert ws.receive_json()["draft"]["party_size"] == 4
+        outcome = ws.receive_json()
+        trace = ws.receive_json()["events"]
+        assert ws.receive_json()["type"] == "booking_response_audio"
+        assert outcome["restored"] and outcome["status"] == "booked"
+        assert "for 4 guests" in outcome["text"]
+        assert [item["event"] for item in trace] == [
+            "draft_confirmed", "booking_attempt", "reservation_committed", "disconnected", "reconnected", "outcome_recovered",
+        ]
+        assert {item["attempt_id"] for item in trace} == {outcome["attempt_id"]}
+        assert trace[2]["reservation_id"] == trace[-1]["reservation_id"] == outcome["reservation_id"]
+        turn(ws, "repeated-confirm")
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["type"] == "booking_trace"
+    assert app.state.reservations.inventory()[0] == capacity
+    print(json.dumps(trace, indent=2))
+
+
+def test_reconnect_discards_partial_audio_and_retains_draft(client, scripted_booking, turn_start):
+    path, turn = scripted_booking
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json()["type"] == "booking_session"
+        turn(ws, "details")
+        assert ws.receive_json()["draft"]["party_size"] == 6
+        assert ws.receive_json()["type"] == "booking_readback"
+        assert ws.receive_json()["type"] == "booking_readback_audio"
+        ws.send_json({**turn_start, "turn_id": "interrupted"})
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json()["resumed"]
+        assert ws.receive_json()["draft"]["party_size"] == 6
+        assert ws.receive_json()["restored"]
+        assert ws.receive_json()["type"] == "booking_readback_audio"
+        turn(ws, "repeated-turn")
+        assert ws.receive_json()["draft"]["party_size"] == 4
+        assert "for 4 guests" in ws.receive_json()["text"]
 
 
 def test_transcription_failure_preserves_playback(client, turn_start):

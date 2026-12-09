@@ -193,7 +193,7 @@ export function useRecording(
     }
 
     function onDisconnect() {
-      fail('The connection dropped before the turn finished.')
+      fail('The connection dropped before the turn finished. Reconnect and repeat that turn.')
     }
 
     function onReply({ data }: MessageEvent) {
@@ -297,5 +297,5 @@ export function useRecording(
     active.current?.stop()
   }
 
-  return { state, wav, transcript, bookingDraft, timing, start, stop }
+  return { state, wav, transcript, bookingDraft, timing, start, stop, clearDraft: () => setBookingDraft(null) }
 }

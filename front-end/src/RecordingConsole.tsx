@@ -16,7 +16,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const connection = useBackendConnection(authorized)
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
-  const { state, transcript, bookingDraft, timing } = recording
+  const { state, transcript, timing } = recording
+  const bookingDraft = connection.restoredDraft
+    ? { phase: 'received' as const, draft: connection.restoredDraft } : recording.bookingDraft
   const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
   const busy = state.phase === 'recording' || finishing
   const readbackPlayer = useRef<HTMLAudioElement | null>(null)
@@ -28,7 +30,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
       : response?.kind === 'booking_response' ? 'Booking outcome' : 'Booking confirmation'
   const autoplay = useReadbackAutoplay(
     microphone.audioContext,
-    !busy && microphone.status === 'active' && interruptedReadbackId !== response?.turnId
+    !busy && microphone.status === 'active' && (response?.restored || interruptedReadbackId !== response?.turnId)
       ? responseAudio : undefined,
     response?.turnId,
   )
@@ -69,10 +71,19 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                 {authorized ? connection.status : 'Sign in to connect'}
               </p>
               {authorized && (connection.status === 'Disconnected' || connection.status === 'Connection failed') && (
-                <button type="button" onClick={connection.reconnect}>Reconnect</button>
+                <button type="button" onClick={() => { recording.clearDraft(); connection.reconnect() }}>Reconnect</button>
               )}
             </div>
           </header>
+          {connection.resumed && <p className="booking-draft hint">Call resumed. Repeat any turn that was interrupted.</p>}
+          {connection.demo !== 'hidden' && connection.status === 'Connected' && (
+            <div className="booking-draft">
+              <button type="button" disabled={connection.demo !== 'ready' || busy} onClick={connection.armDemoDisconnect}>
+                Simulate disconnect after booking
+              </button>
+              {connection.demo === 'armed' && <p className="hint">The next successful booking will disconnect before the outcome is sent.</p>}
+            </div>
+          )}
           <div className="recording-stage">
             <span className="mic-icon" aria-hidden="true"><i /></span>
             <label className="recording-state" htmlFor="input-level">Microphone level</label>
@@ -186,6 +197,18 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               </section>
             )}
           </div>
+          {connection.trace.length > 0 && (
+            <details className="booking-draft">
+              <summary>Call trace</summary>
+              <ol>
+                {connection.trace.map((event, index) => (
+                  <li key={`${event.at}-${index}`}>
+                    {event.event.replaceAll('_', ' ')} · <code>{event.attempt_id}</code>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
           {timing && <TurnTimings timing={timing} />}
         </section>
       </main>
