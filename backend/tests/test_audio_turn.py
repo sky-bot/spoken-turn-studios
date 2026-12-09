@@ -15,7 +15,7 @@ from accounts import SESSION_COOKIE, token_hash
 from booking_draft import BookingExtractionError, BookingUpdate
 from database import Account, AccountSession
 from main import app
-from reservations import MockReservationService
+from reservations import MockReservationService, ReservationRequest
 from speech_synthesis import SynthesisError
 from transcription import TranscriptionError
 
@@ -555,8 +555,8 @@ def test_replay_dropped_booking(client, scripted_booking):
             ws.receive_json()
         assert disconnected.value.code == 1012
 
-    capacity = app.state.reservations.inventory()[0]
-    assert (capacity.reservations, capacity.guests) == (4, 16)
+    capacity = client.get("/auth/demo-reservations").json()[0]
+    assert (capacity["reservations"], capacity["guests"]) == (4, 16)
     with client.websocket_connect(path) as ws:
         assert ws.receive_json()["resumed"]
         assert ws.receive_json()["draft"]["party_size"] == 4
@@ -573,7 +573,7 @@ def test_replay_dropped_booking(client, scripted_booking):
         turn(ws, "repeated-confirm")
         assert ws.receive_json()["type"] == "booking_draft"
         assert ws.receive_json()["type"] == "booking_trace"
-    assert app.state.reservations.inventory()[0] == capacity
+    assert client.get("/auth/demo-reservations").json()[0] == capacity
     print(json.dumps(trace, indent=2))
 
 
@@ -596,6 +596,26 @@ def test_reconnect_discards_partial_audio_and_retains_draft(client, scripted_boo
         turn(ws, "repeated-turn")
         assert ws.receive_json()["draft"]["party_size"] == 4
         assert "for 4 guests" in ws.receive_json()["text"]
+
+
+def test_reset_recovers_original_day_after_alternative(client, scripted_booking):
+    path, turn = scripted_booking
+    today = app.state.reservations.today()
+    app.state.reservations.book("seed-full", ReservationRequest(today, "noon", 20, "Demo"))
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json()["type"] == "booking_session"
+        turn(ws, "details")
+        draft = ws.receive_json()
+        assert draft["draft"]["date"] == "2026-12-08"
+        assert "I can offer Tuesday" in ws.receive_json()["text"]
+        assert ws.receive_json()["type"] == "booking_readback_audio"
+    assert client.post("/auth/demo-reservations/reset", headers={"Origin": "https://unrelated.example"}).status_code == 403
+    result = client.post("/auth/demo-reservations/reset")
+    assert result.status_code == 200
+    assert len(result.json()) == 15
+    assert {(day["reservations"], day["guests"]) for day in result.json()} == {(5, 20)}
+    assert client.get("/auth/demo-reservations").json() == result.json()
+    assert app.state.reservations.check(today, 20).status == "available"
 
 
 def test_transcription_failure_preserves_playback(client, turn_start):

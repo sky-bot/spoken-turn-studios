@@ -19,6 +19,11 @@ class BookingCall:
     last_response: dict | None = None
     drop_next_booking: bool = False
 
+    def restore_response(self) -> dict | None:
+        if self.conversation.clear_if_reset() and self.last_response and self.last_response.get("status") == "booked":
+            self.last_response = None
+        return self.last_response
+
 
 class BookingCalls:
     def __init__(self, clock: Callable[[], float] = monotonic, ttl: float = 30 * 60) -> None:

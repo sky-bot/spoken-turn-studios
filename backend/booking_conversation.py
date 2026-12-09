@@ -23,6 +23,7 @@ class BookingConversation:
         self.confirmation = BookingConfirmation()
         self.requested_field: BookingField | None = None
         self.last_attempt: str | None = None
+        self.last_reservation: Reservation | None = None
         self.trace: deque[dict] = deque(maxlen=40)
 
     def record(self, event: str, **details) -> None:
@@ -39,6 +40,17 @@ class BookingConversation:
             "missing_fields": [field for field, value in fields.items() if value is None],
             "draft_version": self.draft.version,
         }
+
+    def clear_if_reset(self) -> bool:
+        reservation = self.last_reservation
+        if reservation is None or self.reservations.is_active(reservation.request.date, reservation.id):
+            return False
+        # Keep the version monotonic so an old consent cannot authorize the next draft.
+        self.draft.propose_date(None)
+        self.confirmation = BookingConfirmation()
+        self.last_reservation = None
+        self.record("inventory_reset", reservation_id=reservation.id)
+        return True
 
     def respond(
         self,
@@ -59,7 +71,10 @@ class BookingConversation:
         try:
             if decision is None and update is not None:
                 self.confirmation.pending = None
+                previous_version = self.draft.version
                 self.draft.apply(update, transcript)
+                if previous_version != self.draft.version:
+                    self.last_reservation = None
                 response = self._offer(turn_id)
             elif decision is not None and self.confirmation.answer(readback_at_start, self.draft.version, decision):
                 consent = {
@@ -156,6 +171,7 @@ class BookingConversation:
         if not isinstance(reservation, Reservation):
             self.record("booking_rejected", status=reservation.status)
             return self._handle_unavailable(turn_id, readback.request.date, reservation)
+        self.last_reservation = reservation
         self.record("reservation_committed", reservation_id=reservation.id)
         details = reservation.request
         guests = "guest" if details.party_size == 1 else "guests"
