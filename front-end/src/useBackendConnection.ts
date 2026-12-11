@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isBookingDemoDisconnect } from './bookingDisconnect'
 import { readBookingDraft, type BookingDraft } from './bookingDraft'
 
@@ -7,7 +7,7 @@ type BookingResponse = {
   version: number
   turnId: string
   text: string
-  kind: 'booking_question' | 'booking_readback' | 'booking_confirmation' | 'booking_response'
+  kind: 'booking_question' | 'booking_readback' | 'booking_confirmation' | 'booking_response' | 'booking_retry'
   status?: 'confirmed' | 'declined'
   reservationId?: string
   restored?: boolean
@@ -25,6 +25,7 @@ export function useBackendConnection(enabled: boolean) {
   const [restoredDraft, setRestoredDraft] = useState<BookingDraft | null>(null)
   const [resumed, setResumed] = useState(false)
   const [bookingInterrupted, setBookingInterrupted] = useState(false)
+  const [recoveringBooking, setRecoveringBooking] = useState(false)
   const [trace, setTrace] = useState<BookingTraceEvent[]>([])
   const [demo, setDemo] = useState<'hidden' | 'ready' | 'arming' | 'armed'>('hidden')
 
@@ -34,7 +35,8 @@ export function useBackendConnection(enabled: boolean) {
     let socket: WebSocket
     try {
       const backendUrl = new URL(import.meta.env.VITE_BACKEND_WS_URL || `${protocol}//${window.location.host}/ws`)
-      callId.current ||= crypto.randomUUID()
+      // StrictMode can replay the first connection effect. Only Reconnect reuses a call ID.
+      if (attempt === 0 || !callId.current) callId.current = crypto.randomUUID()
       backendUrl.searchParams.set('call_id', callId.current)
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'
@@ -50,7 +52,7 @@ export function useBackendConnection(enabled: boolean) {
       setStatus('Connection failed')
     }
     const onClose = (event: CloseEvent) => {
-      setBookingInterrupted(isBookingDemoDisconnect(event))
+      if (isBookingDemoDisconnect(event)) setBookingInterrupted(true)
       setResponse(null)
       setStatus((current) => current === 'Connection failed' ? current : 'Disconnected')
     }
@@ -64,7 +66,11 @@ export function useBackendConnection(enabled: boolean) {
       }
       if (reply?.type === 'booking_session') {
         setResumed(reply.resumed === true)
-        if (!reply.resumed) setTrace([])
+        if (!reply.resumed) {
+          setTrace([])
+          setRecoveringBooking(false)
+          setBookingInterrupted(false)
+        }
         setDemo(reply.demo_disconnect ? 'ready' : 'hidden')
         return
       }
@@ -87,7 +93,7 @@ export function useBackendConnection(enabled: boolean) {
       if (type === 'booking_draft') {
         setRestoredDraft(reply.restored ? readBookingDraft(reply.draft) : null)
         setResponse((current) => current?.version === version ? current : null)
-      } else if ((type === 'booking_readback' || type === 'booking_question' || type === 'booking_response')
+      } else if ((type === 'booking_readback' || type === 'booking_question' || type === 'booking_response' || type === 'booking_retry')
         && typeof text === 'string' && text.trim()) {
         if (typeof turnId !== 'string') return
         const reservationId = status === 'booked' ? reply.reservation_id : undefined
@@ -132,9 +138,9 @@ export function useBackendConnection(enabled: boolean) {
   function reconnect() {
     setResponse(null)
     setResumed(false)
-    setBookingInterrupted(false)
     setRestoredDraft(null)
     setDemo('hidden')
+    setRecoveringBooking(bookingInterrupted)
     setStatus('Connecting')
     setAttempt((current) => current + 1)
   }
@@ -145,6 +151,11 @@ export function useBackendConnection(enabled: boolean) {
     setDemo('arming')
   }
 
+  const finishRecovery = useCallback(() => {
+    setRecoveringBooking(false)
+    setBookingInterrupted(false)
+  }, [])
+
   return { status, reconnect, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
-    bookingInterrupted }
+    bookingInterrupted, recoveringBooking, finishRecovery }
 }

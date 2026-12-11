@@ -6,11 +6,16 @@ export function useReadbackAutoplay(
   turnId: string | undefined,
 ) {
   const [playing, setPlaying] = useState(false)
+  const [settledTurnId, setSettledTurnId] = useState<string>()
   const cancel = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     const context = audioContext.current
-    if (!base64 || context?.state !== 'running') return
+    if (!base64) return
+    if (context?.state !== 'running') {
+      setSettledTurnId(turnId)
+      return
+    }
 
     let cancelled = false
     let source: AudioBufferSourceNode | undefined
@@ -30,7 +35,11 @@ export function useReadbackAutoplay(
       try {
         const bytes = Uint8Array.from(atob(clip), (character) => character.charCodeAt(0))
         const decoded = await context.decodeAudioData(bytes.buffer)
-        if (cancelled || context.state !== 'running') return
+        if (cancelled) return
+        if (context.state !== 'running') {
+          setSettledTurnId(turnId)
+          return
+        }
         source = context.createBufferSource()
         source.buffer = decoded
         source.connect(context.destination)
@@ -38,12 +47,14 @@ export function useReadbackAutoplay(
           source?.disconnect()
           source = undefined
           setPlaying(false)
+          setSettledTurnId(turnId)
         }
         source.start()
         setPlaying(true)
       } catch {
         source?.disconnect()
         source = undefined
+        if (!cancelled) setSettledTurnId(turnId)
       }
     }
 
@@ -54,5 +65,5 @@ export function useReadbackAutoplay(
     }
   }, [audioContext, base64, turnId])
 
-  return { playing, stop: () => cancel.current?.() }
+  return { playing, settledTurnId, stop: () => cancel.current?.() }
 }

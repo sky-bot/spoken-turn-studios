@@ -22,7 +22,7 @@ If you already have `backend/.venv`, skip the virtual environment creation comma
 
 To enable transcription, copy `backend/.env.example` to `backend/.env` and fill in `DEEPGRAM_API_KEY`. FastAPI reads it at startup. A process environment variable of the same name takes precedence. If you already have the virtual environment, rerun the requirements install above before restarting FastAPI.
 
-With a key configured, FastAPI sends the completed WAV to Deepgram and then sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, FastAPI sends `transcription_error` for that turn. Playback works without a key and remains available if transcription fails.
+With a key configured, FastAPI sends the completed WAV to Deepgram and then sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, the agent asks the caller to repeat, keeps the booking draft, and leaves the recording available for playback. Playback also works without a key.
 
 ### Accounts
 
@@ -32,7 +32,7 @@ From `backend`, run the migration once after installing the requirements and aga
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-With FastAPI running, open [the API console](http://127.0.0.1:8000/docs#/accounts) and try `POST /auth/signup` with a username, email, and password of 15 to 128 characters. Usernames and email addresses are case-insensitively unique. Account creation starts a session immediately. The backend stores password hashes and session token digests.
+With FastAPI running, open [the API console](http://127.0.0.1:8000/docs#/accounts) and try `POST /auth/signup` with a username, email, and password of 8 to 128 characters. Usernames and email addresses are case-insensitively unique. Account creation starts a session immediately. The backend stores password hashes and session token digests.
 
 Use `POST /auth/login` with username and password, `GET /auth/me` to check the current account, and `POST /auth/logout` to end the session. When upgrading from a build that allowed duplicate usernames, the migration appends a suffix to later duplicate names while preserving their account IDs and passwords.
 
@@ -50,7 +50,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Push to talk** while signed out to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, open **Account** to view your profile or the demo inventory. Enable the microphone and press **Push to talk** to start recording.
+Open the URL Vite prints, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Click **Sign in to connect** to open the account dialog. Sign in with username and password, or choose **Create account** and enter a username, email, and password. After signing in, open **Account** to view your profile or the demo inventory. If the microphone is off, click **Push to talk** to request access, then press and hold it to record.
 
 Vite proxies `/auth` and `/ws` to the backend on port `8000`. To point both at a different backend, set `VITE_BACKEND_PROXY_URL` in `front-end/.env.local` and restart Vite. If you change the frontend URL, set the backend's `FRONTEND_ORIGIN` to the same origin.
 
@@ -76,7 +76,7 @@ The mock restaurant accepts bookings from today through 14 days from today, incl
 
 Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
-Try saying “Friday for four, under Priya” without a time. Answer the agent's follow-up with “Seven p.m.” The receptionist keeps the earlier details and reads back the completed draft. Say “Yes” to book and hear the result.
+Try saying “Tomorrow.” The agent asks for the time, party size, and name in one response. Answer “Seven p.m. for four under Priya.” The receptionist keeps the date and reads back the completed draft. Say “Yes” to book and hear the confirmation and thank-you.
 
 ### Replay the dropped booking
 
@@ -88,7 +88,7 @@ Run the deterministic scenario from the repository root after installing the tes
 
 The command prints the trace and checks that reconnect recovered the committed reservation ID and that only one reservation consumed capacity.
 
-For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and start the backend. Sign in, enable the microphone, and collect the complete read-back. Click **Simulate disconnect after booking**, then say “Yes.” After the connection drops, click **Reconnect** in the same tab. The console replays the booked outcome, shows the reservation ID, and displays the attempt in **Call trace**. If a connection drops mid-recording, reconnect and repeat the interrupted turn. A disconnected call can be resumed for 30 minutes in the same tab and sign-in session while the backend stays running.
+For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and start the backend. Sign in, enable the microphone, and collect the complete read-back. Click **Simulate disconnect after booking**, then say “Yes.” After the connection drops, click **Reconnect** in the same tab. The console replays the booked outcome, shows the reservation ID, and displays the attempt in **Call trace**. If a connection drops mid-recording, reconnect and repeat the interrupted turn. Reconnect can resume a disconnected call for 30 minutes in the same tab and sign-in session while the backend stays running. Refreshing the page starts a new call and does not clear previously booked reservations.
 
 Open **Account → Demo inventory → Reset demo reservations** to clear the shared mock bookings for the active window. Confirm the reset to see all dates return to five reservations and 20 guests. Reservations outside that window are preserved. Restarting the backend clears all mock bookings and call sessions.
 

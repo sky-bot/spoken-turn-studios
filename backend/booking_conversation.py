@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 
 from booking_confirmation import BookingConfirmation, BookingReadback, ConfirmationDecision
 from booking_dates import resolve_booking_date, spoken_date
-from booking_draft import BookingDraftSession, BookingField, BookingUpdate
+from booking_draft import BookingDraftSession, BookingField, BookingUpdate, RequestedFields
 from reservations import (
     DAILY_GUESTS, Availability, MockReservationService, Reservation, ReservationRequest, ReservationServiceError,
 )
@@ -14,6 +14,12 @@ MISSING_PROMPTS: dict[BookingField, str] = {
     "party_size": "How many guests will be in your party?",
     "guest_name": "What name should I put on the booking?",
 }
+DETAIL_LABELS: dict[BookingField, str] = {
+    "date": "the date",
+    "time": "the time including A.M. or P.M.",
+    "party_size": "the number of guests",
+    "guest_name": "the name for the booking",
+}
 
 
 class BookingConversation:
@@ -21,7 +27,7 @@ class BookingConversation:
         self.reservations = reservations
         self.draft = BookingDraftSession()
         self.confirmation = BookingConfirmation()
-        self.requested_field: BookingField | None = None
+        self.requested_field: RequestedFields | None = None
         self.last_attempt: str | None = None
         self.last_reservation: Reservation | None = None
         self.trace: deque[dict] = deque(maxlen=40)
@@ -60,6 +66,18 @@ class BookingConversation:
         update: BookingUpdate | None,
         readback_at_start: BookingReadback | None,
     ) -> list[dict]:
+        awaiting_current_confirmation = (
+            readback_at_start is not None and readback_at_start is self.confirmation.pending
+            and readback_at_start.version == self.draft.version
+        )
+
+        def retry_confirmation() -> list[dict]:
+            return [
+                self.snapshot(turn_id),
+                {**self._response(turn_id, "Please say yes to book, or no to change the details."),
+                 "type": "booking_retry"},
+            ]
+
         if decision is None and update is None:
             self.confirmation.pending = None
             return [
@@ -70,9 +88,11 @@ class BookingConversation:
         consent = None
         try:
             if decision is None and update is not None:
-                self.confirmation.pending = None
                 previous_version = self.draft.version
                 self.draft.apply(update, transcript)
+                if awaiting_current_confirmation and previous_version == self.draft.version:
+                    return retry_confirmation()
+                self.confirmation.pending = None
                 if previous_version != self.draft.version:
                     self.last_reservation = None
                 response = self._offer(turn_id)
@@ -106,21 +126,34 @@ class BookingConversation:
             "status": status, "text": text, **details,
         }
 
-    def _question(self, turn_id: str, field: BookingField, prefix: str = "", text: str | None = None) -> dict:
+    def _question(
+        self, turn_id: str, required: BookingField | None = None, prefix: str = "",
+    ) -> dict:
+        draft = self.draft.draft
+        fields = [field for field in MISSING_PROMPTS if field == required or getattr(draft, field) is None]
+        if len(fields) == 1:
+            field, = fields
+            text = MISSING_PROMPTS[field]
+            details = {"field": field}
+        else:
+            labels = [DETAIL_LABELS[field] for field in fields]
+            separator = ", and " if len(labels) > 2 else " and "
+            text = f"Could you tell me {', '.join(labels[:-1])}{separator}{labels[-1]}?"
+            details = {"fields": fields}
         return {
             "type": "booking_question", "turn_id": turn_id, "draft_version": self.draft.version,
-            "field": field, "text": prefix + (text or MISSING_PROMPTS[field]),
+            "text": prefix + text, **details,
         }
 
     def _offer(self, turn_id: str) -> dict | None:
         draft = self.draft.draft
         if draft.date is None:
-            return self._question(turn_id, "date")
+            return self._question(turn_id)
         requested_date = resolve_booking_date(draft.date, self.reservations.today())
         if requested_date is None:
-            return self._question(turn_id, "date", text="Could you give me the month and day for the reservation?")
+            return self._question(turn_id, "date", "I couldn't tell which date you meant. ")
         if draft.party_size is None:
-            return self._question(turn_id, "time" if draft.time is None else "party_size")
+            return self._question(turn_id)
         availability = self.reservations.check(requested_date, draft.party_size)
         if availability.status != "available":
             return self._handle_unavailable(turn_id, requested_date, availability)
@@ -128,10 +161,8 @@ class BookingConversation:
 
     def _readback_or_prompt(self, turn_id: str, requested_date: date, prefix: str = "") -> dict | None:
         draft = self.draft.draft
-        if draft.time is None:
-            return self._question(turn_id, "time", prefix)
-        if draft.guest_name is None:
-            return self._question(turn_id, "guest_name", prefix)
+        if draft.time is None or draft.guest_name is None:
+            return self._question(turn_id, prefix=prefix)
         assert draft.party_size is not None
         request = ReservationRequest(requested_date, draft.time, draft.party_size, draft.guest_name)
         readback = self.confirmation.offer(draft, self.draft.version, request, prefix)
@@ -144,13 +175,12 @@ class BookingConversation:
 
     def _handle_unavailable(self, turn_id: str, requested_date: date, availability: Availability) -> dict | None:
         if availability.status == "outside_window":
-            return self._question(turn_id, "date", text="I can book from today through 14 days from today. What date works for you?")
+            return self._question(turn_id, "date", "I can book from today through 14 days from today. ")
         if availability.status == "invalid_party":
-            return self._question(turn_id, "party_size", text=f"I can accommodate up to {DAILY_GUESTS} guests. How many should I book for?")
+            return self._question(turn_id, "party_size", f"I can accommodate up to {DAILY_GUESTS} guests. ")
         prefix = f"I don't have room for your party on {spoken_date(requested_date)}. "
         if availability.alternative is None:
-            text = prefix + "There's no later date with room for your party in the booking window."
-            return self._question(turn_id, "date", text=text + " What date would you like to try?")
+            return self._question(turn_id, "date", prefix + "There's no later date with room for your party in the booking window. ")
         self.draft.propose_date(availability.alternative.isoformat())
         if self.draft.draft.time is None or self.draft.draft.guest_name is None:
             prefix += f"I can offer {spoken_date(availability.alternative)}. "
@@ -179,5 +209,5 @@ class BookingConversation:
             f"You're booked for {spoken_date(details.date)} at {details.time} "
             f"for {details.party_size} {guests}, under {details.guest_name}"
         )
-        return self._response(turn_id, text.rstrip(".") + ".", "booked", reservation_id=reservation.id,
+        return self._response(turn_id, text.rstrip(".") + ". Thank you for your reservation.", "booked", reservation_id=reservation.id,
                               attempt_id=readback.attempt_id)
