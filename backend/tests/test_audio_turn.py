@@ -400,7 +400,7 @@ def test_booking_draft_applies_turns_in_order_and_preserves_fields_on_failure(cl
         fresh = ws.receive_json()
         assert fresh["draft_version"] == 1
         assert fresh["draft"] == {"date": None, "time": None, "party_size": 2, "guest_name": None}
-        assert ws.receive_json()["field"] == "date"
+        assert ws.receive_json()["fields"] == ["date", "time", "guest_name"]
 
 
 @pytest.mark.parametrize("synthesis_fails", [False, True])
@@ -439,8 +439,8 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
     class FakeSynthesizer:
         async def synthesize_mp3(self, text):
             assert text in (
-                "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct?",
-                "You're booked for Friday, December 11, 2026 at 7 PM for 4 guests, under Akash.",
+                "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct? Please say yes or no.",
+                "You're booked for Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Thank you for your reservation.",
             )
             if synthesis_fails:
                 raise SynthesisError("test failure")
@@ -463,7 +463,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         assert ws.receive_json()["type"] == "booking_draft"
         assert ws.receive_json() == {
             "type": "booking_readback", "turn_id": "first", "draft_version": 1,
-            "text": "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct?",
+            "text": "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct? Please say yes or no.",
         }
         audio = ws.receive_json()
         assert audio["draft_version"] == 1
@@ -478,7 +478,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         assert ws.receive_json()["draft"]["party_size"] == 4
         assert ws.receive_json() == {
             "type": "booking_readback", "turn_id": "correction", "draft_version": 2,
-            "text": "Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Is that correct?",
+            "text": "Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Is that correct? Please say yes or no.",
         }
         early = ws.receive_json()
         assert (early["type"], early["turn_id"]) == ("booking_draft", "early-yes")
@@ -506,7 +506,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
 def scripted_booking(client, turn_start):
     class Transcriber:
         name = "Test recognizer"
-        texts = iter(["Today at 7 PM for six under Priya.", "Actually four.", "Yes.", "Yes."])
+        texts = iter(["Today at 7 PM for six under Priya.", "Actually four.", "Yeah, that is right. Thanks!", "Yes."])
 
         async def transcribe(self, wav):
             return next(self.texts)
@@ -565,6 +565,7 @@ def test_replay_dropped_booking(client, scripted_booking):
         assert ws.receive_json()["type"] == "booking_response_audio"
         assert outcome["restored"] and outcome["status"] == "booked"
         assert "for 4 guests" in outcome["text"]
+        assert outcome["text"].endswith("Thank you for your reservation.")
         assert [item["event"] for item in trace] == [
             "draft_confirmed", "booking_attempt", "reservation_committed", "disconnected", "reconnected", "outcome_recovered",
         ]
@@ -618,14 +619,21 @@ def test_reset_recovers_original_day_after_alternative(client, scripted_booking)
     assert app.state.reservations.check(today, 20).status == "available"
 
 
-def test_transcription_failure_preserves_playback(client, turn_start):
+@pytest.mark.parametrize("error", [TranscriptionError, TimeoutError])
+def test_transcription_failure_prompts_for_repetition_and_preserves_playback(client, turn_start, error):
     class FailingTranscriber:
         name = "Failing recognizer"
 
         async def transcribe(self, wav):
-            raise TranscriptionError("provider details stay on the server")
+            raise error("provider details stay on the server")
+
+    class FakeSynthesizer:
+        async def synthesize_mp3(self, text):
+            assert text == "I didn't catch that. Could you repeat what you just said?"
+            return b"ID3"
 
     app.state.transcriber = FailingTranscriber()
+    app.state.synthesizer = FakeSynthesizer()
 
     with client.websocket_connect("/ws") as ws:
         ws.send_json(turn_start)
@@ -640,8 +648,121 @@ def test_transcription_failure_preserves_playback(client, turn_start):
             "type": "transcription_error", "turn_id": "turn-001", "code": "transcription_failed",
             "transcription_provider": "Failing recognizer",
         }
+        assert ws.receive_json() == {
+            "type": "booking_retry", "turn_id": "turn-001", "draft_version": 0,
+            "text": "I didn't catch that. Could you repeat what you just said?",
+        }
+        assert ws.receive_json() == {
+            "type": "booking_retry_audio", "turn_id": "turn-001", "draft_version": 0,
+            "mp3_base64": "SUQz",
+        }
         ws.send_json({**turn_start, "turn_id": "turn-002"})
         assert ws.receive_json() == {"type": "turn_started", "turn_id": "turn-002"}
+
+
+def test_transcription_retry_keeps_the_pending_readback(client, turn_start):
+    class Transcriber:
+        name = "Test recognizer"
+        answers = iter(("Tomorrow at 7 PM for four under Priya.", None, "Maybe.", "Yes."))
+
+        async def transcribe(self, wav):
+            answer = next(self.answers)
+            if answer is None:
+                raise TimeoutError
+            return answer
+
+    class Extractor:
+        async def extract(self, transcript, requested_field=None):
+            if transcript == "Maybe.":
+                return BookingUpdate(date=None, time=None, party_size=None, guest_name=None, unclear_fields=[])
+            assert transcript == "Tomorrow at 7 PM for four under Priya."
+            return BookingUpdate(date="Tomorrow", time="7 PM", party_size=4, guest_name="Priya", unclear_fields=[])
+
+    app.state.transcriber = Transcriber()
+    app.state.booking_extractor = Extractor()
+    app.state.synthesizer = None
+
+    def turn(ws, turn_id):
+        ws.send_json({**turn_start, "turn_id": turn_id})
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        return ws.receive_json()
+
+    with client.websocket_connect("/ws") as ws:
+        assert turn(ws, "details")["type"] == "transcript"
+        draft = ws.receive_json()
+        assert ws.receive_json()["type"] == "booking_readback"
+
+        assert turn(ws, "failed-answer")["type"] == "transcription_error"
+        retry = ws.receive_json()
+        assert retry["type"] == "booking_retry"
+        assert retry["draft_version"] == draft["draft_version"]
+
+        assert turn(ws, "ambiguous-answer")["type"] == "transcript"
+        assert ws.receive_json()["draft"] == draft["draft"]
+        retry = ws.receive_json()
+        assert retry["type"] == "booking_retry"
+        assert retry["text"] == "Please say yes to book, or no to change the details."
+
+        assert turn(ws, "repeated-answer")["type"] == "transcript"
+        assert ws.receive_json()["draft"] == draft["draft"]
+        assert ws.receive_json()["status"] == "confirmed"
+        assert ws.receive_json()["status"] == "booked"
+
+
+def test_booking_asks_all_missing_details_and_accepts_them_together(client, turn_start):
+    class Transcriber:
+        name = "Test recognizer"
+        answers = iter(("Tomorrow.", "7 PM, four, Priya.", "Yes."))
+
+        async def transcribe(self, wav):
+            return next(self.answers)
+
+    class Extractor:
+        async def extract(self, transcript, requested_field=None):
+            if transcript == "Tomorrow.":
+                assert requested_field is None
+                return BookingUpdate(date="Tomorrow", time=None, party_size=None, guest_name=None, unclear_fields=[])
+            assert requested_field == ("time", "party_size", "guest_name")
+            return BookingUpdate(date=None, time="7 PM", party_size=4, guest_name="Priya", unclear_fields=[])
+
+    class Synthesizer:
+        async def synthesize_mp3(self, text):
+            return b"ID3"
+
+    app.state.transcriber = Transcriber()
+    app.state.booking_extractor = Extractor()
+    app.state.synthesizer = Synthesizer()
+
+    def turn(ws, turn_id):
+        ws.send_json({**turn_start, "turn_id": turn_id})
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        ws.receive_bytes()
+        assert ws.receive_json()["type"] == "transcript"
+        return ws.receive_json()
+
+    with client.websocket_connect("/ws") as ws:
+        assert turn(ws, "date-only")["missing_fields"] == ["time", "party_size", "guest_name"]
+        question = ws.receive_json()
+        assert question["type"] == "booking_question"
+        assert question["text"] == "Could you tell me the time including A.M. or P.M., the number of guests, and the name for the booking?"
+        assert ws.receive_json()["type"] == "booking_question_audio"
+
+        assert turn(ws, "remaining-details")["missing_fields"] == []
+        assert ws.receive_json()["type"] == "booking_readback"
+        assert ws.receive_json()["type"] == "booking_readback_audio"
+        assert turn(ws, "confirmation")["type"] == "booking_draft"
+        assert ws.receive_json()["status"] == "confirmed"
+        outcome = ws.receive_json()
+        assert outcome["reservation_id"]
+        assert outcome["text"].endswith("Thank you for your reservation.")
+        assert ws.receive_json()["type"] == "booking_response_audio"
 
 
 def test_rejects_invalid_end_and_incomplete_samples(client, turn_start):
