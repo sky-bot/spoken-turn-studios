@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 SpokenDetail = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 PartySize = Annotated[int, Field(gt=0)]
 BookingField = Literal["date", "time", "party_size", "guest_name"]
+RequestedFields = BookingField | tuple[BookingField, ...]
 
 
 class BookingDraft(BaseModel):
@@ -109,7 +110,7 @@ class BookingExtractionError(Exception):
 
 
 class BookingExtractor(Protocol):
-    async def extract(self, transcript: str, requested_field: BookingField | None = None) -> BookingUpdate: ...
+    async def extract(self, transcript: str, requested_field: RequestedFields | None = None) -> BookingUpdate: ...
 
 
 class OllamaBookingExtractor:
@@ -118,13 +119,15 @@ class OllamaBookingExtractor:
         self._chat_url = f"{base_url.rstrip('/')}/api/chat"
         self._model = model
 
-    async def extract(self, transcript: str, requested_field: BookingField | None = None) -> BookingUpdate:
+    async def extract(self, transcript: str, requested_field: RequestedFields | None = None) -> BookingUpdate:
         prompt = SYSTEM_PROMPT
         if requested_field is not None:
+            fields = (requested_field,) if isinstance(requested_field, str) else requested_field
             prompt += (
-                f"\nThe receptionist just asked for {requested_field}. "
-                "A short answer may supply that field without repeating its label. "
-                "Apply the same validation rules and keep any other explicitly supplied details."
+                f"\nThe receptionist just asked for these missing booking details: {', '.join(fields)}. "
+                "The caller may answer some or all of these without repeating field labels. "
+                "Match each answer to its meaning and leave any unanswered field unchanged. "
+                "Apply the same validation rules and keep other explicitly supplied details."
             )
         try:
             response = await self._client.post(

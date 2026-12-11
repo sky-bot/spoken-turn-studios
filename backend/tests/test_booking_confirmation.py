@@ -12,6 +12,11 @@ from booking_draft import BookingDraft
         ("No, that's not correct.", "declined"),
         ("Yes, but make it four.", None),
         ("Yes?", None),
+        ("Yes, that is right.", "confirmed"),
+        ("Yeah, that\u2019s right. Thank you!", "confirmed"),
+        ("Yes, sounds good, thanks.", "confirmed"),
+        ("Yes, that's right, but change the time to 8 PM.", None),
+        ("Yes, that's right. Is that correct?", None),
     ],
 )
 def test_confirmation_requires_a_standalone_answer(text, decision):

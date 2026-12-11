@@ -57,13 +57,21 @@ def test_username_is_unique_regardless_of_case(account_database):
 
 def test_invalid_signup_does_not_echo_password(account_database):
     with TestClient(app) as client:
-        invalid = client.post("/auth/signup", json={**SIGNUP, "password": "private123"})
+        invalid = client.post("/auth/signup", json={**SIGNUP, "password": "secret7"})
         malformed = client.post("/auth/signup", json=[SIGNUP])
 
     assert invalid.status_code == malformed.status_code == 422
-    assert "private123" not in invalid.text
+    assert "secret7" not in invalid.text
     assert SIGNUP["password"] not in malformed.text
     assert invalid.json()["detail"][0]["loc"] == ["body", "password"]
+
+
+def test_signup_accepts_eight_character_password(account_database):
+    with TestClient(app) as client:
+        response = client.post("/auth/signup", json={**SIGNUP, "password": "example8"})
+        assert response.status_code == 201
+        assert client.post("/auth/logout").status_code == 204
+        assert client.post("/auth/login", json={**LOGIN, "password": "example8"}).status_code == 200
 
 
 def test_username_login_gates_websocket_and_logout_revokes_it(account_database):

@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 import time
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -13,15 +14,18 @@ from accounts import (
 from audio_turn import AudioTurnSession, CompletedTurn
 from booking_confirmation import BookingReadback, confirmation_decision
 from booking_draft import (
-    BookingExtractionError, BookingExtractor, BookingField, configured_booking_extractor,
+    BookingExtractionError, BookingExtractor, RequestedFields, configured_booking_extractor,
 )
 from booking_sessions import BookingCalls, configured_demo_disconnect
 from database import configured_sessions
 from demo_inventory import router as inventory_router
 from reservations import configured_reservation_service
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
-from transcription import Transcriber, TranscriptionError, configured_transcriber
+from transcription import TRANSCRIPTION_TIMEOUT_SECONDS, Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
+
+
+logger = logging.getLogger('uvicorn.error')
 
 
 @asynccontextmanager
@@ -83,7 +87,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
     pending: set[asyncio.Task[None]] = set()
     previous_draft_turn: asyncio.Task[None] | None = None
     readback_at_start: BookingReadback | None = None
-    requested_field_at_start: BookingField | None = None
+    requested_field_at_start: RequestedFields | None = None
     latest_turn_id: str | None = None
     speech_task: asyncio.Task[None] | None = None
 
@@ -127,7 +131,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         transcript: str,
         previous_turn: asyncio.Task[None] | None,
         turn_readback: BookingReadback | None,
-        turn_requested_field: BookingField | None,
+        turn_requested_field: RequestedFields | None,
     ):
         if not transcript.strip():
             if previous_turn is not None:
@@ -155,14 +159,25 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
                 booking.requested_field = None
             events = booking.respond(turn_id, transcript, decision, update, turn_readback)
             response = next((event for event in events if "text" in event), None)
+            if call.drop_next_booking or turn_readback is not None:
+                logger.info(
+                    "booking_confirmation turn=%s decision=%s readback_version=%s draft_version=%s "
+                    "accepted=%s response_type=%s response_status=%s disconnect_armed=%s",
+                    turn_id, decision or "unrecognized",
+                    turn_readback.version if turn_readback else None, booking.draft.version,
+                    any(event["type"] == "booking_confirmation" for event in events),
+                    response["type"] if response else None, response.get("status") if response else None,
+                    call.drop_next_booking,
+                )
             if response and response["type"] == "booking_question" and latest_turn_id != turn_id:
                 response = None
             if response:
                 # Store the result before the first send. The connection may drop at any send.
                 call.last_response = response
-                booking.requested_field = response.get("field")
+                booking.requested_field = response.get("field") or tuple(response.get("fields", ())) or None
                 if response.get("status") == "booked" and call.drop_next_booking:
                     call.drop_next_booking = False
+                    logger.info("booking_demo_drop turn=%s close_code=1012", turn_id)
                     await websocket.close(code=1012, reason="Demo disconnect after booking commit")
                     return
             for event in events:
@@ -179,17 +194,21 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         has_samples: bool,
         previous_turn: asyncio.Task[None] | None,
         turn_readback: BookingReadback | None,
-        turn_requested_field: BookingField | None,
+        turn_requested_field: RequestedFields | None,
     ):
         started = time.perf_counter()
         text = ""
         result: dict[str, str | float]
         try:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(TRANSCRIPTION_TIMEOUT_SECONDS):
                 text = await provider.transcribe(wav) if has_samples else ""
             result = {"type": "transcript", "turn_id": turn_id, "text": text}
         except (TranscriptionError, TimeoutError):
             result = {"type": "transcription_error", "turn_id": turn_id, "code": "transcription_failed"}
+            logger.warning(
+                "transcription_failed turn=%s provider=%s elapsed_ms=%.0f",
+                turn_id, provider.name, (time.perf_counter() - started) * 1000,
+            )
         if has_samples:
             result["transcription_request_ms"] = (time.perf_counter() - started) * 1000
             result["transcription_provider"] = provider.name
@@ -199,6 +218,11 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
                 if not await can_send():
                     return
                 await websocket.send_json(result)
+                if result["type"] == "transcription_error" and latest_turn_id == turn_id:
+                    await send_booking_response({
+                        "type": "booking_retry", "turn_id": turn_id, "draft_version": booking.draft.version,
+                        "text": "I didn't catch that. Could you repeat what you just said?",
+                    })
             if booking_extractor is not None:
                 await send_booking_draft(booking_extractor, turn_id, text, previous_turn, turn_readback, turn_requested_field)
         except WebSocketDisconnect:
@@ -208,6 +232,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         if call_id is not None:
             await websocket.send_json({"type": "booking_session", "resumed": resumed, "demo_disconnect": demo_disconnect})
         if resumed:
+            logger.info("booking_session_resumed generation=%s", generation)
             booking.record("reconnected")
             response = call.restore_response()
             await websocket.send_json({**booking.snapshot("resume"), "restored": True})
@@ -233,6 +258,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
                 if demo_disconnect and is_demo_disconnect_command(message["text"]):
                     async with send_lock:
                         call.drop_next_booking = True
+                        logger.info("booking_demo_armed generation=%s", generation)
                         await websocket.send_json({"type": "demo_disconnect_armed"})
                     continue
                 response = session.receive_control(message["text"])

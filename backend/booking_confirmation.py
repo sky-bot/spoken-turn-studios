@@ -8,13 +8,23 @@ from reservations import ReservationRequest
 
 ConfirmationDecision = Literal["confirmed", "declined"]
 
-AFFIRMATIONS = {"yes", "yes that's correct", "that's correct", "correct", "yes that is correct", "that is correct"}
+AFFIRMATIONS = {"yes", "yeah", "yep", "correct", "right", "that's correct", "that is correct",
+                "that's right", "that is right", "sounds good", "that sounds good", "go ahead"}
 DECLINES = {"no", "no that's not correct", "no that is not correct", "that's not correct", "that is not correct", "incorrect"}
+AFFIRMATIVE_LEAD_INS = {"yes", "yeah", "yep"}
+CONFIRMATION_COURTESIES = (" thank you very much", " thank you", " thanks", " please")
 
 
 def confirmation_decision(transcript: str) -> ConfirmationDecision | None:
-    phrase = " ".join(transcript.casefold().replace("’", "'").replace(",", " ").split()).rstrip(".!").strip()
-    if phrase in AFFIRMATIONS:
+    # Match the whole turn, never a bare "yes" prefix followed by an arbitrary comment.
+    normalized = transcript.casefold().replace("\u2019", "'")
+    phrase = " ".join(normalized.translate(str.maketrans(",.!", "   ")).split())
+    for courtesy in CONFIRMATION_COURTESIES:
+        if phrase.endswith(courtesy):
+            phrase = phrase[:-len(courtesy)]
+            break
+    lead, separator, remainder = phrase.partition(" ")
+    if phrase in AFFIRMATIONS or (separator and lead in AFFIRMATIVE_LEAD_INS and remainder in AFFIRMATIONS):
         return "confirmed"
     if phrase in DECLINES:
         return "declined"
@@ -48,7 +58,7 @@ class BookingConfirmation:
             f"under {draft.guest_name}"
         )
         separator = " " if summary.endswith(".") else ". "
-        self.pending = BookingReadback(version, f"{prefix}{summary}{separator}Is that correct?", request)
+        self.pending = BookingReadback(version, f"{prefix}{summary}{separator}Is that correct? Please say yes or no.", request)
         return self.pending
 
     def answer(
