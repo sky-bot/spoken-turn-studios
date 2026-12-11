@@ -77,14 +77,16 @@ describe('Recording console', () => {
   it('uses the configured WebSocket endpoint when provided', () => {
     vi.stubEnv('VITE_BACKEND_WS_URL', 'wss://example.test/ws')
     render(<RecordingConsole />)
-    expect(FakeSocket.instances[0].url).toBe('wss://example.test/ws')
+    const url = new URL(FakeSocket.instances[0].url)
+    expect(url.href.split('?')[0]).toBe('wss://example.test/ws')
+    expect(url.searchParams.get('call_id')).toBeTruthy()
   })
 
   it('connects automatically and lets the user reconnect after a drop', () => {
     vi.stubEnv('VITE_BACKEND_WS_URL', '')
     const { unmount } = render(<RecordingConsole />)
     const first = FakeSocket.instances[0]
-    expect(first.url).toBe(`ws://${window.location.host}/ws`)
+    expect(first.url.split('?')[0]).toBe(`ws://${window.location.host}/ws`)
     expect(screen.getByRole('status').textContent).toBe('Connecting')
 
     act(() => { first.dispatchEvent(new Event('open')) })
@@ -95,6 +97,7 @@ describe('Recording console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
     expect(FakeSocket.instances).toHaveLength(2)
     const second = FakeSocket.instances[1]
+    expect(second.url).toBe(first.url)
     act(() => {
       second.dispatchEvent(new Event('error'))
       second.dispatchEvent(new Event('close'))
@@ -102,6 +105,31 @@ describe('Recording console', () => {
     expect(screen.getByRole('status').textContent).toBe('Connection failed')
     unmount()
     expect(second.close).toHaveBeenCalledOnce()
+  })
+
+  it('displays the restored draft, recovered reservation, and call trace', () => {
+    render(<RecordingConsole />)
+    const first = FakeSocket.instances[0]
+    act(() => { first.dispatchEvent(new Event('close')) })
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    const socket = FakeSocket.instances[1]
+    act(() => {
+      socket.dispatchEvent(new Event('open'))
+      for (const reply of [
+        { type: 'booking_session', resumed: true },
+        { type: 'booking_draft', draft_version: 2, restored: true,
+          draft: { date: 'Tomorrow', time: '7 PM', party_size: 4, guest_name: 'Priya' } },
+        { type: 'booking_response', draft_version: 2, turn_id: 'yes', status: 'booked', restored: true,
+          text: 'You are booked for four.', reservation_id: 'demo-123' },
+        { type: 'booking_trace', events: [{ event: 'outcome_recovered', at: '2026-12-07T12:00:00Z', attempt_id: 'attempt-42' }] },
+      ]) {
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) }))
+      }
+    })
+    expect(screen.getByText('Call resumed.', { exact: false })).toBeTruthy()
+    expect(screen.getByText('Priya')).toBeTruthy()
+    expect(screen.getByText('demo-123')).toBeTruthy()
+    expect(screen.getByText('attempt-42')).toBeTruthy()
   })
 
   it('autoplays the read-back, stops for push-to-talk and confirms the matching version', async () => {
@@ -309,6 +337,51 @@ describe('Recording console', () => {
     expect(audioSource).toHaveBeenLastCalledWith('blob:second')
     unmount()
     expect(revokeObjectURL).toHaveBeenLastCalledWith('blob:second')
+  })
+
+  it.each([
+    { code: 1012, reason: 'Demo disconnect after booking commit', recovery: true },
+    { code: 1012, reason: 'Service restart', recovery: false },
+  ])('shows the right message when the connection closes after confirmation ($reason)', async ({ code, reason, recovery }) => {
+    const { port } = mockMicrophone()
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = () => 'blob:confirmation-test'
+      static revokeObjectURL = () => {}
+    })
+    const { unmount } = render(<RecordingConsole />)
+    const socket = FakeSocket.instances[0]
+    act(() => {
+      socket.readyState = FakeSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    await screen.findByRole('button', { name: 'Disable microphone' })
+    const button = screen.getByRole('button', { name: 'Push to talk' })
+    fireEvent.keyDown(button, { key: ' ' })
+    const { turnId } = port.postMessage.mock.calls[0][0]
+    fireEvent.keyUp(button, { key: ' ' })
+    act(() => {
+      port.dispatchEvent(new MessageEvent('message', { data: { type: 'pcm', turnId, bytes: new ArrayBuffer(2) } }))
+      port.dispatchEvent(new MessageEvent('message', { data: { type: 'stopped', turnId } }))
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'turn_ended', turn_id: turnId, received_bytes: 2,
+      }) }))
+      socket.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(46) }))
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'transcript', turn_id: turnId, text: 'Yes',
+      }) }))
+    })
+    expect(screen.getByText('Extracting reservation details…')).toBeTruthy()
+    act(() => socket.dispatchEvent(new CloseEvent('close', { code, reason })))
+
+    const reconnectMessage = 'Connection interrupted. Reconnect to recover your booking.'
+    const genericMessage = 'The connection closed before the booking draft arrived.'
+    expect(screen.getByText(recovery ? reconnectMessage : genericMessage)).toBeTruthy()
+    expect(screen.queryByText(recovery ? genericMessage : reconnectMessage)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeTruthy()
+    unmount()
+    pause.mockRestore()
   })
 
   it('uses pointer capture so release can finish a turn outside the button', async () => {
