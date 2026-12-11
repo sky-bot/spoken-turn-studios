@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { isBookingDemoDisconnect } from './bookingDisconnect'
 import { readBookingDraft, type BookingDraftState } from './bookingDraft'
 import type { CaptureCommand, CaptureMessage, PcmCapture } from './pcmCaptureProtocol'
 
@@ -94,7 +95,12 @@ export function useRecording(
       setBookingDraft(result)
     }
 
-    function onDisconnect() {
+    function onDisconnect(event: Event) {
+      if (isBookingDemoDisconnect(event)) {
+        cleanup()
+        setBookingDraft(null)
+        return
+      }
       if (awaitingDraft) {
         finishDraft({ phase: 'error', message: 'The connection closed before the booking draft arrived.' })
       } else {

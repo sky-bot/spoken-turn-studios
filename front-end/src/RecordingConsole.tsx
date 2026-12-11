@@ -17,6 +17,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, timing } = recording
+  const disconnected = connection.status === 'Disconnected' || connection.status === 'Connection failed'
   const bookingDraft = connection.restoredDraft
     ? { phase: 'received' as const, draft: connection.restoredDraft } : recording.bookingDraft
   const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
@@ -70,12 +71,19 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               <p className="connection" data-status={connection.status} role="status">
                 {authorized ? connection.status : 'Sign in to connect'}
               </p>
-              {authorized && (connection.status === 'Disconnected' || connection.status === 'Connection failed') && (
+              {authorized && disconnected && (
                 <button type="button" onClick={() => { recording.clearDraft(); connection.reconnect() }}>Reconnect</button>
               )}
             </div>
           </header>
-          {connection.resumed && <p className="booking-draft hint">Call resumed. Repeat any turn that was interrupted.</p>}
+          {connection.bookingInterrupted && disconnected && (
+            <p className="booking-draft hint" role="alert">Connection interrupted. Reconnect to recover your booking.</p>
+          )}
+          {connection.resumed && !disconnected && <p className="booking-draft hint">
+            {response?.restored && response.reservationId
+              ? 'Call resumed. Booking confirmation recovered.'
+              : 'Call resumed. Repeat any turn that was interrupted.'}
+          </p>}
           {connection.demo !== 'hidden' && connection.status === 'Connected' && (
             <div className="booking-draft">
               <button type="button" disabled={connection.demo !== 'ready' || busy} onClick={connection.armDemoDisconnect}>

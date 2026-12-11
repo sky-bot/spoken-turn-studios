@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { isBookingDemoDisconnect } from './bookingDisconnect'
 import { readBookingDraft, type BookingDraft } from './bookingDraft'
 
 type ConnectionStatus = 'Connecting' | 'Connected' | 'Disconnected' | 'Connection failed'
@@ -23,6 +24,7 @@ export function useBackendConnection(enabled: boolean) {
   const callId = useRef('')
   const [restoredDraft, setRestoredDraft] = useState<BookingDraft | null>(null)
   const [resumed, setResumed] = useState(false)
+  const [bookingInterrupted, setBookingInterrupted] = useState(false)
   const [trace, setTrace] = useState<BookingTraceEvent[]>([])
   const [demo, setDemo] = useState<'hidden' | 'ready' | 'arming' | 'armed'>('hidden')
 
@@ -47,7 +49,8 @@ export function useBackendConnection(enabled: boolean) {
       setResponse(null)
       setStatus('Connection failed')
     }
-    const onClose = () => {
+    const onClose = (event: CloseEvent) => {
+      setBookingInterrupted(isBookingDemoDisconnect(event))
       setResponse(null)
       setStatus((current) => current === 'Connection failed' ? current : 'Disconnected')
     }
@@ -129,6 +132,7 @@ export function useBackendConnection(enabled: boolean) {
   function reconnect() {
     setResponse(null)
     setResumed(false)
+    setBookingInterrupted(false)
     setRestoredDraft(null)
     setDemo('hidden')
     setStatus('Connecting')
@@ -141,5 +145,6 @@ export function useBackendConnection(enabled: boolean) {
     setDemo('arming')
   }
 
-  return { status, reconnect, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect }
+  return { status, reconnect, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
+    bookingInterrupted }
 }

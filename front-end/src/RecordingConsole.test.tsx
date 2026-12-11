@@ -339,6 +339,51 @@ describe('Recording console', () => {
     expect(revokeObjectURL).toHaveBeenLastCalledWith('blob:second')
   })
 
+  it.each([
+    { code: 1012, reason: 'Demo disconnect after booking commit', recovery: true },
+    { code: 1012, reason: 'Service restart', recovery: false },
+  ])('shows the right message when the connection closes after confirmation ($reason)', async ({ code, reason, recovery }) => {
+    const { port } = mockMicrophone()
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = () => 'blob:confirmation-test'
+      static revokeObjectURL = () => {}
+    })
+    const { unmount } = render(<RecordingConsole />)
+    const socket = FakeSocket.instances[0]
+    act(() => {
+      socket.readyState = FakeSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    await screen.findByRole('button', { name: 'Disable microphone' })
+    const button = screen.getByRole('button', { name: 'Push to talk' })
+    fireEvent.keyDown(button, { key: ' ' })
+    const { turnId } = port.postMessage.mock.calls[0][0]
+    fireEvent.keyUp(button, { key: ' ' })
+    act(() => {
+      port.dispatchEvent(new MessageEvent('message', { data: { type: 'pcm', turnId, bytes: new ArrayBuffer(2) } }))
+      port.dispatchEvent(new MessageEvent('message', { data: { type: 'stopped', turnId } }))
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'turn_ended', turn_id: turnId, received_bytes: 2,
+      }) }))
+      socket.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(46) }))
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'transcript', turn_id: turnId, text: 'Yes',
+      }) }))
+    })
+    expect(screen.getByText('Extracting reservation details…')).toBeTruthy()
+    act(() => socket.dispatchEvent(new CloseEvent('close', { code, reason })))
+
+    const reconnectMessage = 'Connection interrupted. Reconnect to recover your booking.'
+    const genericMessage = 'The connection closed before the booking draft arrived.'
+    expect(screen.getByText(recovery ? reconnectMessage : genericMessage)).toBeTruthy()
+    expect(screen.queryByText(recovery ? genericMessage : reconnectMessage)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeTruthy()
+    unmount()
+    pause.mockRestore()
+  })
+
   it('uses pointer capture so release can finish a turn outside the button', async () => {
     const { port } = mockMicrophone()
     render(<RecordingConsole />)
