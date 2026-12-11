@@ -62,8 +62,8 @@ export function AccountDialog({ checking, onAccount, close }: {
             {creating && <label>Email <input type="email" name="email" autoComplete="email" required /></label>}
             <label>Password <input type="password" name="password"
               autoComplete={creating ? 'new-password' : 'current-password'}
-              minLength={creating ? 15 : undefined} maxLength={128} required /></label>
-            {creating && <p className="hint">Use at least 15 characters.</p>}
+              minLength={creating ? 8 : undefined} maxLength={128} required /></label>
+            {creating && <p className="hint">Use at least 8 characters.</p>}
             <button className="primary-control" type="submit" disabled={busy}>
               {busy ? 'Please wait…' : title}
             </button>

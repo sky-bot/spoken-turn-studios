@@ -38,7 +38,11 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-it('opens sign-in only on a protected click and waits for a new mic action after login', async () => {
+it.each([
+  'Sign in to connect',
+  'Enable microphone',
+  'Push to talk',
+])('opens sign-in from %s and waits for a new microphone action after login', async (action) => {
   const fetch = vi.fn(async (path: string, _options?: RequestInit) => path === '/auth/login'
     ? Response.json(account)
     : Response.json({}, { status: 401 }))
@@ -50,7 +54,7 @@ it('opens sign-in only on a protected click and waits for a new mic action after
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(connectionOpened).not.toHaveBeenCalled()
 
-  const dialog = openAccountDialog('Push to talk')
+  const dialog = openAccountDialog(action)
   await dialog.findByLabelText('Username')
   expect(dialog.queryByLabelText('Email')).toBeNull()
   enterCredentials(dialog)
@@ -59,7 +63,7 @@ it('opens sign-in only on a protected click and waits for a new mic action after
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('button', { name: 'Enable microphone' })).toBe(document.activeElement)
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' }).disabled).toBe(false)
   const loginRequest = fetch.mock.calls.find(([path]) => path === '/auth/login')?.[1]
   expect(JSON.parse(String(loginRequest?.body))).toEqual({ username: account.username, password: 'example test passphrase' })
 })
@@ -77,6 +81,8 @@ it('creates an account and puts account actions inside the header menu', async (
   expect(screen.queryByRole('button', { name: 'My reservations' })).toBeNull()
   const dialog = openAccountDialog('Sign in')
   fireEvent.click(await dialog.findByRole('button', { name: 'Create account' }))
+  expect(dialog.getByLabelText('Password').getAttribute('minlength')).toBe('8')
+  expect(dialog.getByText('Use at least 8 characters.')).toBeTruthy()
   enterCredentials(dialog)
   fireEvent.change(dialog.getByLabelText('Email'), { target: { value: account.email } })
   fireEvent.click(dialog.getByRole('button', { name: 'Create account' }))

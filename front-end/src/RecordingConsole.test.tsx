@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RecordingConsole as Console } from './RecordingConsole'
 import type { CaptureCommand, CaptureMessage } from './pcmCaptureProtocol'
@@ -107,6 +108,25 @@ describe('Recording console', () => {
     expect(second.close).toHaveBeenCalledOnce()
   })
 
+  it('starts fresh on a page load in StrictMode and only resumes on Reconnect', () => {
+    const page = () => <StrictMode><RecordingConsole /></StrictMode>
+    const readCallId = (socket: FakeSocket) => new URL(socket.url).searchParams.get('call_id')
+    const firstMount = render(page())
+    expect(FakeSocket.instances).toHaveLength(2)
+    const first = FakeSocket.instances[1]
+    expect(readCallId(first)).not.toBe(readCallId(FakeSocket.instances[0]))
+
+    act(() => { first.dispatchEvent(new Event('close')) })
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    expect(readCallId(FakeSocket.instances[2])).toBe(readCallId(first))
+
+    firstMount.unmount()
+    render(page())
+    expect(FakeSocket.instances).toHaveLength(5)
+    expect(readCallId(FakeSocket.instances[4])).not.toBe(readCallId(first))
+    expect(readCallId(FakeSocket.instances[4])).not.toBe(readCallId(FakeSocket.instances[3]))
+  })
+
   it('displays the restored draft, recovered reservation, and call trace', () => {
     render(<RecordingConsole />)
     const first = FakeSocket.instances[0]
@@ -132,6 +152,48 @@ describe('Recording console', () => {
     expect(screen.getByText('attempt-42')).toBeTruthy()
   })
 
+
+  it.each(['played', 'unavailable', 'timed out'] as const)('protects recovered confirmation until audio is %s', async (ending) => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const { readbackSource } = mockMicrophone()
+    const { unmount } = render(<RecordingConsole />)
+    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    await screen.findByRole('button', { name: 'Disable microphone' })
+    const talk = () => screen.getByRole('button', { name: 'Push to talk' }) as HTMLButtonElement
+    const first = FakeSocket.instances[0]
+    act(() => first.dispatchEvent(new CloseEvent('close', { code: 1012, reason: 'Demo disconnect after booking commit' })))
+    expect(screen.getByText('Connection interrupted. Reconnect to recover your booking.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    expect(screen.getByRole('status').textContent).toBe('Reconnecting…')
+    expect(talk().disabled).toBe(true)
+    const resumed = FakeSocket.instances[1]
+    const receive = (msg: object) => resumed.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }))
+    if (ending === 'timed out') vi.useFakeTimers()
+    act(() => {
+      resumed.readyState = FakeSocket.OPEN
+      resumed.dispatchEvent(new Event('open'))
+      receive({ type: 'booking_session', resumed: true })
+      receive({ type: 'booking_response', draft_version: 2, turn_id: 'yes', status: 'booked',
+        restored: true, text: 'You are booked.', reservation_id: 'demo-123' })
+    })
+    expect(screen.getByRole('status').textContent).toBe('Recovering your booking confirmation…')
+    expect(talk().disabled).toBe(true)
+    if (ending === 'played') {
+      act(() => receive({ type: 'booking_response_audio', draft_version: 2, turn_id: 'yes', mp3_base64: 'SUQz' }))
+      await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
+      expect(talk().disabled).toBe(true)
+      act(() => (readbackSource.onended as (() => void) | null)?.())
+    } else if (ending === 'unavailable') {
+      act(() => receive({ type: 'booking_response_audio_error', draft_version: 2, turn_id: 'yes' }))
+    } else {
+      act(() => vi.advanceTimersByTime(15_000))
+      vi.useRealTimers()
+    }
+    expect(talk().disabled).toBe(false)
+    expect(screen.getByText('You are booked.')).toBeTruthy()
+    unmount()
+    pause.mockRestore()
+  })
   it('autoplays the read-back, stops for push-to-talk and confirms the matching version', async () => {
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
     const { readbackSource } = mockMicrophone()
@@ -203,16 +265,26 @@ describe('Recording console', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Enable microphone' }).disabled).toBe(false)
   })
 
-  it('shows the microphone signal and releases the device when disabled', async () => {
-    const { stop, close, getUserMedia, cancelFrame } = mockMicrophone()
+  it('requests microphone permission on the first push-to-talk click without recording', async () => {
+    const { stop, close, getUserMedia, cancelFrame, port } = mockMicrophone()
     render(<RecordingConsole />)
-    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    const socket = FakeSocket.instances[0]
+    act(() => {
+      socket.readyState = FakeSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    const pushToTalk = screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' })
+    expect(pushToTalk.disabled).toBe(false)
+    fireEvent.click(pushToTalk)
 
     const disable = await screen.findByRole('button', { name: 'Disable microphone' })
+    expect(pushToTalk.disabled).toBe(false)
+    expect(port.postMessage).not.toHaveBeenCalled()
     const meter = screen.getByRole<HTMLMeterElement>('meter', { name: 'Microphone level' })
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
     expect(meter.value).toBe(50)
     fireEvent.click(disable)
+    expect(pushToTalk.disabled).toBe(false)
     expect(meter.value).toBe(0)
     expect(stop).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()

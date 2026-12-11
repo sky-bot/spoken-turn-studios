@@ -18,8 +18,10 @@ from wav_encoder import encode_wav
 )
 def test_deepgram_request_and_response(status, body, expected):
     wav = encode_wav(b"\x01\x00", 48000)
+    requests = []
 
     def respond(request):
+        requests.append(request)
         assert request.method == "POST"
         assert request.url.host == "api.deepgram.com"
         assert request.url.path == "/v1/listen"
@@ -38,3 +40,27 @@ def test_deepgram_request_and_response(status, body, expected):
             asyncio.run(transcribe())
     else:
         assert asyncio.run(transcribe()) == expected
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("transient_failure", ["timeout", "unavailable"])
+def test_deepgram_retries_a_transient_failure_once(transient_failure):
+    wav = encode_wav(b"\x01\x00", 48000)
+    requests = []
+
+    async def respond(request):
+        requests.append(request.content)
+        if len(requests) == 1:
+            if transient_failure == "timeout":
+                raise httpx2.ReadTimeout("test timeout", request=request)
+            return httpx2.Response(503)
+        return httpx2.Response(200, json={
+            "results": {"channels": [{"alternatives": [{"transcript": "Tomorrow."}]}]},
+        })
+
+    async def transcribe():
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+            return await DeepgramTranscriber(client, "test-key").transcribe(wav)
+
+    assert asyncio.run(transcribe()) == "Tomorrow."
+    assert requests == [wav, wav]

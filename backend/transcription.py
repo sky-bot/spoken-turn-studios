@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -6,6 +8,11 @@ from typing import Protocol
 
 import httpx2
 from dotenv import dotenv_values
+
+logger = logging.getLogger(__name__)
+ATTEMPT_TIMEOUT_SECONDS = 12
+TRANSCRIPTION_TIMEOUT_SECONDS = 25
+RETRYABLE_HTTP_STATUSES = {408, 500, 502, 503, 504}
 
 
 class TranscriptionError(Exception):
@@ -27,19 +34,7 @@ class DeepgramTranscriber:
         self._api_key = api_key
 
     async def transcribe(self, wav: bytes) -> str:
-        try:
-            response = await self._client.post(
-                "https://api.deepgram.com/v1/listen",
-                params={"model": "nova-3", "language": "en", "smart_format": "true"},
-                headers={
-                    "Authorization": f"Token {self._api_key}",
-                    "Content-Type": "audio/wav",
-                },
-                content=wav,
-            )
-            response.raise_for_status()
-        except httpx2.HTTPError:
-            raise TranscriptionError("Deepgram request failed") from None
+        response = await self._request(wav)
 
         try:
             transcript = response.json()["results"]["channels"][0]["alternatives"][0]["transcript"]
@@ -48,6 +43,34 @@ class DeepgramTranscriber:
         if not isinstance(transcript, str):
             raise TranscriptionError("Invalid Deepgram transcript response")
         return transcript.strip()
+
+    async def _request(self, wav: bytes) -> httpx2.Response:
+        for attempt in (1, 2):
+            try:
+                async with asyncio.timeout(ATTEMPT_TIMEOUT_SECONDS):
+                    response = await self._client.post(
+                        "https://api.deepgram.com/v1/listen",
+                        params={"model": "nova-3", "language": "en", "smart_format": "true"},
+                        headers={
+                            "Authorization": f"Token {self._api_key}",
+                            "Content-Type": "audio/wav",
+                        },
+                        content=wav,
+                    )
+                response.raise_for_status()
+                return response
+            except httpx2.HTTPStatusError as exc:
+                status = exc.response.status_code
+                logger.warning("Deepgram transcription attempt %s failed with HTTP %s", attempt, status)
+                if status not in RETRYABLE_HTTP_STATUSES:
+                    raise TranscriptionError("Deepgram rejected the transcription request") from None
+            except (TimeoutError, httpx2.TimeoutException, httpx2.NetworkError, httpx2.RemoteProtocolError) as exc:
+                logger.warning("Deepgram transcription attempt %s failed with %s", attempt, type(exc).__name__)
+            except httpx2.HTTPError:
+                raise TranscriptionError("Deepgram request failed") from None
+            if attempt == 1:
+                await asyncio.sleep(0.25)
+        raise TranscriptionError("Deepgram transcription failed after retrying")
 
 
 @asynccontextmanager
@@ -61,5 +84,5 @@ async def configured_transcriber() -> AsyncIterator[Transcriber | None]:
         yield None
         return
 
-    async with httpx2.AsyncClient(timeout=10.0) as client:
+    async with httpx2.AsyncClient(timeout=ATTEMPT_TIMEOUT_SECONDS) as client:
         yield DeepgramTranscriber(client, api_key.strip())
