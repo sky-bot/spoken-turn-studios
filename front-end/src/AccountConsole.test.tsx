@@ -110,3 +110,25 @@ it('restores a signed-in session after reload without opening a dialog', async (
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('confirms the inventory reset and displays refreshed daily capacity', async () => {
+  const fetch = vi.fn(async (path: string) => {
+    if (path === '/auth/me') return Response.json(account)
+    if (path === '/auth/demo-reservations') return Response.json([{ date: '2026-12-07', reservations: 4, guests: 0 }])
+    if (path === '/auth/demo-reservations/reset') return Response.json([{ date: '2026-12-07', reservations: 5, guests: 20 }])
+    throw Error('Unexpected request')
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<AccountConsole />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Account' }))
+  const dialog = openAccountDialog('Demo inventory')
+  expect(await dialog.findByRole('cell', { name: '0' })).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: 'Reset demo reservations' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/reset'))).toBe(false)
+  fireEvent.click(dialog.getByRole('button', { name: 'Reset demo reservations' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirm reset' }))
+  expect(await dialog.findByRole('cell', { name: '20' })).toBeTruthy()
+  expect(dialog.getByRole('cell', { name: '5' })).toBeTruthy()
+})

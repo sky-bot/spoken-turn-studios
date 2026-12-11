@@ -57,7 +57,7 @@ class BookingDraftSession:
         changes.update(dict.fromkeys(update.unclear_fields))
         self._replace(changes)
 
-    def propose_date(self, value: str) -> None:
+    def propose_date(self, value: str | None) -> None:
         self._replace({"date": value})
 
     def _replace(self, changes: dict[str, object]) -> None:
