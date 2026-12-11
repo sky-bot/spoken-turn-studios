@@ -17,6 +17,7 @@ from booking_draft import (
 )
 from booking_sessions import BookingCalls, configured_demo_disconnect
 from database import configured_sessions
+from demo_inventory import router as inventory_router
 from reservations import configured_reservation_service
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
 from transcription import Transcriber, TranscriptionError, configured_transcriber
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(accounts_router)
+app.include_router(inventory_router)
 
 
 def is_demo_disconnect_command(text: str) -> bool:
@@ -148,7 +150,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         async with send_lock:
             if not await can_send():
                 return
-            if decision is None and update is None:
+            if booking.clear_if_reset() or (decision is None and update is None):
                 call.last_response = None
                 booking.requested_field = None
             events = booking.respond(turn_id, transcript, decision, update, turn_readback)
@@ -207,7 +209,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
             await websocket.send_json({"type": "booking_session", "resumed": resumed, "demo_disconnect": demo_disconnect})
         if resumed:
             booking.record("reconnected")
-            response = call.last_response
+            response = call.restore_response()
             await websocket.send_json({**booking.snapshot("resume"), "restored": True})
             if response is not None:
                 latest_turn_id = response["turn_id"]
