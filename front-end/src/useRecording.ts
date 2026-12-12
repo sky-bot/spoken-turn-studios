@@ -34,6 +34,7 @@ const finishTimeoutMilliseconds = 5000
 const transcriptTimeoutMilliseconds = 27000
 // An earlier turn can still be transcribing (25 s) and extracting (30 s).
 const draftTimeoutMilliseconds = 57000
+const processingTimeoutMilliseconds = 65_000
 const maxQueuedAudioBytes = 512 * 1024
 
 function readReply(data: unknown) {
@@ -59,12 +60,15 @@ export function useRecording(
   const [transcript, setTranscript] = useState<TranscriptState | null>(null)
   const [bookingDraft, setBookingDraft] = useState<BookingDraftState | null>(null)
   const [timing, setTiming] = useState<TurnTiming | null>(null)
+  const [processing, setProcessing] = useState(false)
+  const cancelProcessing = useRef<(() => void) | null>(null)
   const cancelResults = useRef<(() => void) | null>(null)
-  const active = useRef<{ stop: () => void; dispose: () => void; onMicrophoneStopped: () => void } | null>(null)
+  const active = useRef<{ stop: () => void; dispose: () => void; onMicrophoneStopped: () => void; cancelHandsFree: () => void } | null>(null)
 
   useEffect(() => () => {
     active.current?.dispose()
     cancelResults.current?.()
+    cancelProcessing.current?.()
   }, [])
   useEffect(() => {
     if (!microphoneActive) active.current?.onMicrophoneStopped()
@@ -157,12 +161,37 @@ export function useRecording(
     socket.addEventListener('error', onDisconnect)
   }
 
-  function start() {
+  function waitForProcessing(socket: WebSocket, turnId: string) {
+    setProcessing(true)
+    const timeout = window.setTimeout(() => {
+      finish()
+      setState({ phase: 'error', message: 'The agent took too long to respond. Please repeat that turn.' })
+    }, processingTimeoutMilliseconds)
+    function finish() {
+      window.clearTimeout(timeout)
+      socket.removeEventListener('message', onMessage)
+      socket.removeEventListener('close', finish)
+      socket.removeEventListener('error', finish)
+      cancelProcessing.current = null
+      setProcessing(false)
+    }
+    function onMessage({ data }: MessageEvent) {
+      const reply = readReply(data)
+      if (reply?.type === 'turn_processed' && reply.turn_id === turnId) finish()
+    }
+    cancelProcessing.current = finish
+    socket.addEventListener('message', onMessage)
+    socket.addEventListener('close', finish)
+    socket.addEventListener('error', finish)
+  }
+
+  function start(handsFree = false) {
     const connection = socketRef.current
     const capture = captureRef.current
     if (active.current || !capture || connection?.readyState !== WebSocket.OPEN) return false
 
     cancelResults.current?.()
+    cancelProcessing.current?.()
     setTranscript(null)
     setBookingDraft(null)
     setTiming(null)
@@ -192,6 +221,7 @@ export function useRecording(
 
     function fail(message: string) {
       dispose()
+      cancelProcessing.current?.()
       port.postMessage({ type: 'stop', turnId } satisfies CaptureCommand)
       // Closing an interrupted connection discards its unfinished server turn.
       if (socket.readyState === WebSocket.OPEN) socket.close()
@@ -265,6 +295,7 @@ export function useRecording(
       } else if (stopping) {
         endSentAt = performance.now()
         endSent = send(JSON.stringify({ type: 'turn_end', turn_id: turnId, pcm_bytes: pcmBytes }))
+        if (endSent && handsFree) waitForProcessing(socket, turnId)
       }
     }
 
@@ -277,12 +308,20 @@ export function useRecording(
       timeout = window.setTimeout(() => fail('Timed out waiting for the recording to finish.'), finishTimeoutMilliseconds)
     }
 
-    function onMicrophoneStopped() {
-      if (!endSent) fail('The microphone stopped before the turn finished.')
+    function cancelHandsFree() {
+      if (!handsFree || endSent) return
+      dispose()
+      port.postMessage({ type: 'cancel', turnId } satisfies CaptureCommand)
+      if (send(JSON.stringify({ type: 'turn_cancel', turn_id: turnId }))) setState({ phase: 'idle' })
     }
 
-    active.current = { dispose, stop, onMicrophoneStopped }
-    window.addEventListener('blur', stop)
+    function onMicrophoneStopped() {
+      if (handsFree) cancelHandsFree()
+      else if (!endSent) fail('The microphone stopped before the turn finished.')
+    }
+
+    active.current = { dispose, stop, onMicrophoneStopped, cancelHandsFree }
+    if (!handsFree) window.addEventListener('blur', stop)
     socket.addEventListener('close', onDisconnect)
     socket.addEventListener('error', onDisconnect)
     socket.addEventListener('message', onReply)
@@ -290,10 +329,12 @@ export function useRecording(
     port.start()
     if (!send(JSON.stringify({
       type: 'turn_start', turn_id: turnId, sample_rate: sampleRate, channels: 1, format: 'pcm_s16le',
+      ...(handsFree && { hands_free: true }),
     }))) return false
 
     port.postMessage({
       type: 'start', turnId, chunkSamples: Math.max(1, Math.round(sampleRate * chunkMilliseconds / 1000)),
+      ...(handsFree && { handsFree: true }),
     } satisfies CaptureCommand)
     setState({ phase: 'recording' })
     return true
@@ -303,5 +344,9 @@ export function useRecording(
     active.current?.stop()
   }
 
-  return { state, wav, transcript, bookingDraft, timing, start, stop, clearDraft: () => setBookingDraft(null) }
+  return {
+    state, wav, transcript, bookingDraft, timing, processing, start, stop,
+    cancelHandsFree: () => active.current?.cancelHandsFree(),
+    clearDraft: () => setBookingDraft(null),
+  }
 }

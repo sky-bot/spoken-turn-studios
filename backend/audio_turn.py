@@ -15,6 +15,12 @@ class TurnStart(BaseModel):
     sample_rate: Annotated[int, Field(strict=True, gt=0, le=MAX_WAV_SAMPLE_RATE)]
     channels: Annotated[int, Field(strict=True, ge=1, le=1)]
     format: Literal["pcm_s16le"]
+    hands_free: bool = False
+
+
+class TurnCancel(BaseModel):
+    type: Literal["turn_cancel"]
+    turn_id: TurnId
 
 
 class TurnEnd(BaseModel):
@@ -28,6 +34,7 @@ class CompletedTurn:
     turn_id: str
     sample_rate: int
     pcm: bytes
+    hands_free: bool = False
 
 
 class AudioTurnSession:
@@ -54,6 +61,8 @@ class AudioTurnSession:
 
         if isinstance(payload, dict) and payload.get("type") == "turn_end":
             return self._finish(payload)
+        if isinstance(payload, dict) and payload.get("type") == "turn_cancel":
+            return self._cancel(payload)
         return self._start(payload)
 
     def _start(self, payload: object) -> dict[str, str | int]:
@@ -71,6 +80,21 @@ class AudioTurnSession:
 
         self._active_turn = turn
         return {"type": "turn_started", "turn_id": turn.turn_id}
+
+    def _cancel(self, payload: object) -> dict[str, str | int]:
+        try:
+            cancel = TurnCancel.model_validate(payload)
+        except ValidationError:
+            return {"type": "error", "code": "invalid_turn_cancel"}
+
+        turn = self._active_turn
+        if turn is None:
+            return {"type": "error", "code": "no_active_turn", "turn_id": cancel.turn_id}
+        if cancel.turn_id != turn.turn_id:
+            return {"type": "error", "code": "turn_id_mismatch", "turn_id": cancel.turn_id}
+        self._active_turn = None
+        self._pcm.clear()
+        return {"type": "turn_cancelled", "turn_id": turn.turn_id}
 
     def _finish(self, payload: object) -> dict[str, str | int] | CompletedTurn:
         try:
@@ -96,4 +120,4 @@ class AudioTurnSession:
                 "received_bytes": received_bytes,
             }
 
-        return CompletedTurn(turn_id=turn.turn_id, sample_rate=turn.sample_rate, pcm=bytes(pcm))
+        return CompletedTurn(turn_id=turn.turn_id, sample_rate=turn.sample_rate, pcm=bytes(pcm), hands_free=turn.hands_free)

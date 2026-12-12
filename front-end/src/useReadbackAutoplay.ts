@@ -65,5 +65,13 @@ export function useReadbackAutoplay(
     }
   }, [audioContext, base64, turnId])
 
-  return { playing, settledTurnId, stop: () => cancel.current?.() }
+  return {
+    playing,
+    settledTurnId,
+    stop: () => {
+      if (!cancel.current) return
+      cancel.current()
+      setSettledTurnId(turnId)
+    },
+  }
 }

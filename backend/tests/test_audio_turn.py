@@ -312,6 +312,7 @@ def test_reservation_draft_follows_the_transcript(client, turn_start, extraction
             assert ws.receive_json() == {
                 "type": "booking_question", "turn_id": "turn-001", "draft_version": 1,
                 "field": "time", "text": "What time would you like? Please include A.M. or P.M.",
+                "audio_pending": True,
             }
             assert ws.receive_json() == {
                 "type": "booking_question_audio", "turn_id": "turn-001", "draft_version": 1,
@@ -462,7 +463,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         complete_turn(ws, "first")
         assert ws.receive_json()["type"] == "booking_draft"
         assert ws.receive_json() == {
-            "type": "booking_readback", "turn_id": "first", "draft_version": 1,
+            "type": "booking_readback", "turn_id": "first", "draft_version": 1, "audio_pending": True,
             "text": "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct? Please say yes or no.",
         }
         audio = ws.receive_json()
@@ -477,7 +478,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         complete_turn(ws, "early-yes")
         assert ws.receive_json()["draft"]["party_size"] == 4
         assert ws.receive_json() == {
-            "type": "booking_readback", "turn_id": "correction", "draft_version": 2,
+            "type": "booking_readback", "turn_id": "correction", "draft_version": 2, "audio_pending": False,
             "text": "Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Is that correct? Please say yes or no.",
         }
         early = ws.receive_json()
@@ -649,7 +650,7 @@ def test_transcription_failure_prompts_for_repetition_and_preserves_playback(cli
             "transcription_provider": "Failing recognizer",
         }
         assert ws.receive_json() == {
-            "type": "booking_retry", "turn_id": "turn-001", "draft_version": 0,
+            "type": "booking_retry", "turn_id": "turn-001", "draft_version": 0, "audio_pending": True,
             "text": "I didn't catch that. Could you repeat what you just said?",
         }
         assert ws.receive_json() == {
@@ -782,3 +783,39 @@ def test_rejects_invalid_end_and_incomplete_samples(client, turn_start):
         ws.send_bytes(bytes(2))
         ws.send_json(end)
         assert ws.receive_json()["type"] == "turn_ended"
+
+
+def test_hands_free_discards_cancelled_audio_and_completes_text_only_booking(client, scripted_booking, turn_start):
+    app.state.synthesizer = None
+
+    def complete(ws, turn_id):
+        ws.send_json({**turn_start, "turn_id": turn_id, "hands_free": True})
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": turn_id}
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        assert ws.receive_json()["type"] == "transcript"
+        events = []
+        while (event := ws.receive_json())["type"] != "turn_processed":
+            events.append(event)
+        assert event["turn_id"] == turn_id
+        return events
+
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({**turn_start, "turn_id": "discard", "hands_free": True})
+        assert ws.receive_json()["type"] == "turn_started"
+        ws.send_bytes(bytes(4))
+        ws.send_json({"type": "turn_cancel", "turn_id": "discard"})
+        assert ws.receive_json() == {"type": "turn_cancelled", "turn_id": "discard"}
+        readback = next(event for event in complete(ws, "request") if event["type"] == "booking_readback")
+        assert readback["audio_pending"] is False
+        complete(ws, "correction")
+        result = next(event for event in complete(ws, "confirm") if event["type"] == "booking_response")
+        assert result["status"] == "booked"
+        assert result["reservation_id"]
+        assert result["audio_pending"] is False
+
+        complete(ws, "repeated-confirm")
+    capacity = client.get("/auth/demo-reservations").json()[0]
+    assert (capacity["reservations"], capacity["guests"]) == (4, 16)

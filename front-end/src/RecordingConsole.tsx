@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
@@ -6,6 +6,7 @@ import { useReadbackAutoplay } from './useReadbackAutoplay'
 import { useRecording } from './useRecording'
 import { RecordingPlayback } from './RecordingPlayback'
 import { TurnTimings } from './TurnTimings'
+import type { CaptureCommand, SpeechMessage } from './pcmCaptureProtocol'
 
 export function RecordingConsole({ authorized, onAuthRequired, accountControls, accountStatus }: {
   authorized: boolean
@@ -17,6 +18,11 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, timing } = recording
+  const [handsFree, setHandsFree] = useState(false)
+  const [manualReadback, setManualReadback] = useState(false)
+  const [browserVoice, setBrowserVoice] = useState(false)
+  const [userPlayback, setUserPlayback] = useState(false)
+  const nextListenerId = useRef(0)
   const disconnected = connection.status === 'Disconnected' || connection.status === 'Connection failed'
   const needsReconnect = connection.bookingInterrupted && disconnected
   const recovering = connection.recoveringBooking && !disconnected
@@ -40,11 +46,40 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
       ? responseAudio : undefined,
     response?.turnId,
   )
+  const responsePlaying = autoplay.playing || manualReadback || browserVoice || userPlayback
+  const responsePending = response?.audio?.phase === 'ready'
+    ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId
+    : response?.audioPending && !response.audio && interruptedReadbackId !== response.turnId
+  const agentBusy = recording.processing || responsePending || responsePlaying
+  const listening = handsFree && canRecord && !agentBusy
+  const handleSpeech = useEffectEvent((message: SpeechMessage) => {
+    if (!listening) return
+    if (message.type === 'speech_started') recording.start(true)
+    else recording.stop()
+  })
+
+  const { capture } = microphone
+  useEffect(() => {
+    const port = capture.current?.port
+    if (!listening || !port) return
+    const listenerId = ++nextListenerId.current
+    const onSpeech = ({ data }: MessageEvent<SpeechMessage>) => {
+      if (data.listenerId === listenerId) handleSpeech(data)
+    }
+    port.addEventListener('message', onSpeech)
+    port.start()
+    port.postMessage({ type: 'listen', listenerId } satisfies CaptureCommand)
+    return () => {
+      port.removeEventListener('message', onSpeech)
+      port.postMessage({ type: 'listen', listenerId: null } satisfies CaptureCommand)
+    }
+  }, [capture, listening])
+
   const { finishRecovery } = connection
   const recoveredTurnId = response?.restored && response.reservationId ? response.turnId : undefined
   useEffect(() => {
     if (!recovering || connection.status !== 'Connected') return
-    if (recoveredTurnId && (!micActive || response?.audio?.phase === 'error' || autoplay.settledTurnId === recoveredTurnId)) {
+    if (recoveredTurnId && (!micActive || response?.audioPending === false || response?.audio?.phase === 'error' || autoplay.settledTurnId === recoveredTurnId)) {
       finishRecovery()
       return
     }
@@ -53,13 +88,14 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     const deadline = window.setTimeout(finishRecovery, 15_000)
     return () => window.clearTimeout(deadline)
   }, [recovering, connection.status, recoveredTurnId, micActive, response?.audio?.phase,
-    autoplay.playing, autoplay.settledTurnId, finishRecovery])
+    response?.audioPending, autoplay.playing, autoplay.settledTurnId, finishRecovery])
 
   const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
     readbackPlayer.current = player
     return () => {
       player?.pause()
       readbackPlayer.current = null
+      setManualReadback(false)
     }
   }, [])
 
@@ -67,6 +103,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     autoplay.stop()
     readbackPlayer.current?.pause()
     window.speechSynthesis?.cancel()
+    setBrowserVoice(false)
     setInterruptedReadbackId(response?.turnId)
     return recording.start()
   }
@@ -124,7 +161,14 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               className="primary-control"
               type="button"
               disabled={microphone.status === 'requesting'}
-              onClick={!authorized ? onAuthRequired : microphone.status === 'active' ? microphone.disable : microphone.enable}
+              onClick={() => {
+                if (!authorized) onAuthRequired()
+                else if (micActive) {
+                  recording.cancelHandsFree()
+                  setHandsFree(false)
+                  microphone.disable()
+                } else void microphone.enable()
+              }}
             >
               {microphone.status === 'active' ? 'Disable microphone' :
                 microphone.status === 'requesting' ? 'Requesting access…' : 'Enable microphone'}
@@ -134,10 +178,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
           <div className="recording-footer">
             <div>
               <p className="hint" id="push-to-talk-help">
-                {!authorized ? 'Sign in to use Push to talk.'
+                {handsFree
+                  ? 'Speak when the console says it’s listening. Pause to send your turn.'
+                  : !authorized ? 'Sign in to use Push to talk.'
                   : !micActive ? 'Select Push to talk to enable the microphone.'
                     : 'Hold the button or focus it and hold Space. Release to finish.'}
               </p>
+              {handsFree && <p className="hint" aria-live="polite">
+                {!busy && (listening ? 'Listening…' : agentBusy ? 'Waiting for the agent…' : 'Hands-free paused.')}
+              </p>}
               <p className="hint" aria-live="polite">
                 {state.phase === 'recording' && 'Recording…'}
                 {state.phase === 'finishing' && 'Finishing recording…'}
@@ -148,6 +197,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             </div>
             <div className="controls">
               <button
+                type="button"
+                aria-pressed={handsFree}
+                disabled={!authorized || !micActive || recovering || (!handsFree && (!canRecord || busy))}
+                onClick={() => {
+                  if (handsFree) recording.cancelHandsFree()
+                  setHandsFree(!handsFree)
+                }}
+              >Hands-free</button>
+              {!handsFree && <button
                 className="push-to-talk"
                 type="button"
                 aria-describedby="push-to-talk-help"
@@ -175,8 +233,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                   if (event.key === ' ') recording.stop()
                 }}
                 onBlur={recording.stop}
-              >Push to talk</button>
-              <RecordingPlayback wav={recording.wav} busy={busy} />
+              >Push to talk</button>}
+              <RecordingPlayback wav={recording.wav} busy={busy || (handsFree && agentBusy && !userPlayback)}
+                onPlayingChange={setUserPlayback} />
             </div>
           </div>
           {(transcript || bookingDraft) && (
@@ -208,8 +267,11 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                     aria-label={`${responseTitle} audio`}
                     ref={attachReadbackPlayer}
                     src={`data:audio/mpeg;base64,${responseAudio}`}
-                    controls={!busy && !autoplay.playing}
-                    onPlay={autoplay.stop}
+                    controls={!busy && !autoplay.playing && (!handsFree || (!recording.processing && !userPlayback && !browserVoice))}
+                    onPlay={() => { setManualReadback(true); autoplay.stop() }}
+                    onPause={() => setManualReadback(false)}
+                    onEnded={() => setManualReadback(false)}
+                    onError={() => setManualReadback(false)}
                   />
                 )}
                 {autoplay.playing && <p className="hint">Playing response…</p>}
@@ -217,9 +279,12 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                   <>
                     <p className="hint">{responseTitle} audio is unavailable.</p>
                     {window.speechSynthesis && response.text && (
-                      <button type="button" disabled={busy} onClick={() => {
+                      <button type="button" disabled={busy || (handsFree && responsePlaying)} onClick={() => {
                         window.speechSynthesis.cancel()
-                        window.speechSynthesis.speak(new SpeechSynthesisUtterance(response.text))
+                        const utterance = new SpeechSynthesisUtterance(response.text)
+                        utterance.onend = utterance.onerror = () => setBrowserVoice(false)
+                        setBrowserVoice(true)
+                        window.speechSynthesis.speak(utterance)
                       }}>Play response with browser voice</button>
                     )}
                   </>

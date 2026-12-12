@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RecordingConsole as Console } from './RecordingConsole'
-import type { CaptureCommand, CaptureMessage } from './pcmCaptureProtocol'
+import type { CaptureCommand, CaptureMessage, SpeechMessage } from './pcmCaptureProtocol'
 
 const RecordingConsole = () => <Console authorized onAuthRequired={() => {}} />
 
@@ -323,7 +323,7 @@ describe('Recording console', () => {
     fireEvent.keyDown(record, { key: ' ' })
     fireEvent.keyDown(record, { key: ' ', repeat: true })
 
-    const start = port.postMessage.mock.calls[0][0]
+    const start = port.postMessage.mock.calls[0][0] as Extract<CaptureCommand, { type: 'start' }>
     const { turnId } = start
     const full = new ArrayBuffer(1764)
     const tail = new Uint8Array([0, 0, 12, 34]).buffer
@@ -388,7 +388,7 @@ describe('Recording console', () => {
     expect(screen.queryByText('Turn timings')).toBeNull()
     expect(screen.queryByRole('region', { name: 'Booking draft' })).toBeNull()
     expect(pause).toHaveBeenCalled()
-    const secondTurn = port.postMessage.mock.lastCall![0].turnId
+    const secondTurn = (port.postMessage.mock.lastCall![0] as Extract<CaptureCommand, { type: 'start' }>).turnId
     fireEvent.keyUp(record, { key: ' ' })
     capture({ type: 'pcm', turnId: secondTurn, bytes: tail })
     capture({ type: 'stopped', turnId: secondTurn })
@@ -431,7 +431,7 @@ describe('Recording console', () => {
     await screen.findByRole('button', { name: 'Disable microphone' })
     const button = screen.getByRole('button', { name: 'Push to talk' })
     fireEvent.keyDown(button, { key: ' ' })
-    const { turnId } = port.postMessage.mock.calls[0][0]
+    const { turnId } = port.postMessage.mock.calls[0][0] as Extract<CaptureCommand, { type: 'start' }>
     fireEvent.keyUp(button, { key: ' ' })
     act(() => {
       port.dispatchEvent(new MessageEvent('message', { data: { type: 'pcm', turnId, bytes: new ArrayBuffer(2) } }))
@@ -474,8 +474,70 @@ describe('Recording console', () => {
     fireEvent.pointerDown(record, { button: 0, pointerId: 1, isPrimary: true })
     expect(setPointerCapture).toHaveBeenCalledWith(1)
     fireEvent.pointerUp(record, { button: 0, pointerId: 1, clientX: 1000 })
-    const { turnId } = port.postMessage.mock.calls[0][0]
+    const { turnId } = port.postMessage.mock.calls[0][0] as Extract<CaptureCommand, { type: 'start' }>
     expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', turnId })
     expect(screen.getByText('Finishing recording…')).toBeTruthy()
   })
+})
+
+
+it.each([true, false])('submits hands-free once and resumes only after the reply (spoken: %s)', async (spoken) => {
+  const { port, readbackSource } = mockMicrophone()
+  render(<RecordingConsole />)
+  const socket = FakeSocket.instances[0]
+  socket.readyState = FakeSocket.OPEN
+  act(() => socket.dispatchEvent(new Event('open')))
+  const toggle = screen.getByRole('button', { name: 'Hands-free' })
+  expect((toggle as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  expect(socket.send).not.toHaveBeenCalled()
+  fireEvent.click(toggle)
+  expect(screen.getByText('Listening…')).toBeTruthy()
+  const listen = port.postMessage.mock.lastCall![0]
+  if (listen.type !== 'listen' || listen.listenerId === null) throw new Error('Expected listening command')
+  const { listenerId } = listen
+
+  function emit(data: CaptureMessage | SpeechMessage) {
+    act(() => port.dispatchEvent(new MessageEvent('message', { data })))
+  }
+  function reply(data: Record<string, unknown> | ArrayBuffer) {
+    act(() => socket.dispatchEvent(new MessageEvent('message', {
+      data: data instanceof ArrayBuffer ? data : JSON.stringify(data),
+    })))
+  }
+  const frames = () => socket.send.mock.calls.flatMap(([data]) => typeof data === 'string' ? [JSON.parse(data)] : [])
+  emit({ type: 'speech_started', listenerId })
+  const start = frames()[0]
+  expect(start).toMatchObject({ type: 'turn_start', hands_free: true })
+  const turnId = start.turn_id
+  emit({ type: 'pcm', turnId, bytes: new ArrayBuffer(2) })
+  emit({ type: 'speech_ended', listenerId })
+  emit({ type: 'speech_ended', listenerId })
+  emit({ type: 'stopped', turnId })
+  emit({ type: 'stopped', turnId })
+  expect(frames()).toEqual([start, { type: 'turn_end', turn_id: turnId, pcm_bytes: 2 }])
+  reply({ type: 'turn_ended', turn_id: turnId, received_bytes: 2 })
+  reply(new ArrayBuffer(44))
+  reply({ type: 'booking_readback', turn_id: turnId, draft_version: 1, text: 'Is that correct?', audio_pending: spoken })
+  expect(screen.queryByText('Listening…')).toBeNull()
+  reply({ type: 'turn_processed', turn_id: turnId })
+  if (spoken) {
+    expect(screen.queryByText('Listening…')).toBeNull()
+    reply({ type: 'booking_readback_audio', turn_id: turnId, draft_version: 1, mp3_base64: 'SUQz' })
+    await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
+    expect(screen.queryByText('Listening…')).toBeNull()
+    act(() => (readbackSource.onended as (() => void) | null)?.())
+  }
+  expect(await screen.findByText('Listening…')).toBeTruthy()
+  emit({ type: 'speech_started', listenerId })
+  expect(frames()).toHaveLength(2)
+
+  const rearmed = port.postMessage.mock.lastCall![0]
+  if (rearmed.type !== 'listen' || rearmed.listenerId === null) throw new Error('Expected listening to resume')
+  emit({ type: 'speech_started', listenerId: rearmed.listenerId })
+  fireEvent.click(toggle)
+  expect(frames().slice(2).map(({ type }) => type)).toEqual(['turn_start', 'turn_cancel'])
+  expect(socket.close).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Push to talk' })).toBeTruthy()
 })
