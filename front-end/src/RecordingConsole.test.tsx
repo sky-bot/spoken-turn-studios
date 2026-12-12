@@ -72,6 +72,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+  vi.useRealTimers()
 })
 
 describe('Recording console', () => {
@@ -189,7 +190,8 @@ describe('Recording console', () => {
       act(() => vi.advanceTimersByTime(15_000))
       vi.useRealTimers()
     }
-    expect(talk().disabled).toBe(false)
+    expect(screen.getByRole('status').textContent).toBe('Call ended')
+    expect(screen.getByRole('button', { name: 'Enable microphone' })).toBeTruthy()
     expect(screen.getByText('You are booked.')).toBeTruthy()
     unmount()
     pause.mockRestore()
@@ -494,6 +496,8 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
   expect(socket.send).not.toHaveBeenCalled()
   fireEvent.click(toggle)
   expect(screen.getByText('Listening…')).toBeTruthy()
+  expect(screen.getByText('Hands-free is on')).toBeTruthy()
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
   const listen = port.postMessage.mock.lastCall![0]
   if (listen.type !== 'listen' || listen.listenerId === null) throw new Error('Expected listening command')
   const { listenerId } = listen
@@ -530,6 +534,8 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
     act(() => (readbackSource.onended as (() => void) | null)?.())
   }
   expect(await screen.findByText('Listening…')).toBeTruthy()
+  expect(screen.getByText('Hands-free is on')).toBeTruthy()
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
   emit({ type: 'speech_started', listenerId })
   expect(frames()).toHaveLength(2)
 
@@ -540,4 +546,59 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
   expect(frames().slice(2).map(({ type }) => type)).toEqual(['turn_start', 'turn_cancel'])
   expect(socket.close).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Push to talk' })).toBeTruthy()
+})
+
+
+it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved outcome (%s)', async (mode) => {
+  const { readbackSource, stop } = mockMicrophone()
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn() })
+  render(<RecordingConsole />)
+  const socket = FakeSocket.instances[0]
+  socket.readyState = FakeSocket.OPEN
+  act(() => socket.dispatchEvent(new Event('open')))
+  const oldCallId = new URL(socket.url).searchParams.get('call_id')
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  const toggle = screen.getByRole('button', { name: 'Hands-free' }) as HTMLButtonElement
+  if (mode === 'hands-free') {
+    fireEvent.click(toggle)
+    expect(screen.getByText('Hands-free is on')).toBeTruthy()
+  }
+
+  const receive = (message: object) => act(() => socket.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify(message),
+  })))
+  const booked = { turn_id: 'booked', draft_version: 2 }
+  const spoken = mode !== 'text only'
+  receive({ ...booked, type: 'booking_response', status: 'booked', reservation_id: 'reservation-1',
+    text: 'You are booked.', audio_pending: spoken })
+  if (spoken) {
+    expect(stop).not.toHaveBeenCalled()
+    receive({ ...booked, type: 'booking_response_audio', mp3_base64: 'SUQz' })
+    await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
+    expect(stop).not.toHaveBeenCalled()
+    expect(toggle.disabled).toBe(true)
+    if (mode === 'hands-free') {
+      expect(screen.getByText('Hands-free is on')).toBeTruthy()
+      expect(screen.queryByText('Listening…')).toBeNull()
+    }
+    expect(socket.send).not.toHaveBeenCalled()
+    act(() => (readbackSource.onended as (() => void) | null)?.())
+  }
+  expect(stop).toHaveBeenCalledOnce()
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(screen.getByText('Call ended')).toBeTruthy()
+  expect(screen.getByText('reservation-1')).toBeTruthy()
+  expect(screen.queryByText('Hands-free is on')).toBeNull()
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(speak).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  expect(new URL(FakeSocket.instances[1].url).searchParams.get('call_id')).not.toBe(oldCallId)
+  expect(screen.queryByText('reservation-1')).toBeNull()
+  expect(readbackSource.start).toHaveBeenCalledTimes(spoken ? 1 : 0)
+  pause.mockRestore()
 })

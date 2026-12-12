@@ -7,13 +7,19 @@ export function useReadbackAutoplay(
 ) {
   const [playing, setPlaying] = useState(false)
   const [settledTurnId, setSettledTurnId] = useState<string>()
+  const settled = useRef<string | undefined>(undefined)
   const cancel = useRef<(() => void) | null>(null)
+
+  function markSettled(id: string | undefined) {
+    settled.current = id
+    setSettledTurnId(id)
+  }
 
   useEffect(() => {
     const context = audioContext.current
-    if (!base64) return
+    if (!base64 || !turnId || settled.current === turnId) return
     if (context?.state !== 'running') {
-      setSettledTurnId(turnId)
+      markSettled(turnId)
       return
     }
 
@@ -37,7 +43,7 @@ export function useReadbackAutoplay(
         const decoded = await context.decodeAudioData(bytes.buffer)
         if (cancelled) return
         if (context.state !== 'running') {
-          setSettledTurnId(turnId)
+          markSettled(turnId)
           return
         }
         source = context.createBufferSource()
@@ -47,14 +53,14 @@ export function useReadbackAutoplay(
           source?.disconnect()
           source = undefined
           setPlaying(false)
-          setSettledTurnId(turnId)
+          markSettled(turnId)
         }
         source.start()
         setPlaying(true)
       } catch {
         source?.disconnect()
         source = undefined
-        if (!cancelled) setSettledTurnId(turnId)
+        if (!cancelled) markSettled(turnId)
       }
     }
 
@@ -71,7 +77,7 @@ export function useReadbackAutoplay(
     stop: () => {
       if (!cancel.current) return
       cancel.current()
-      setSettledTurnId(turnId)
+      markSettled(turnId)
     },
   }
 }

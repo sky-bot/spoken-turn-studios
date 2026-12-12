@@ -253,6 +253,43 @@ h2 { margin: 0; font-size: 1rem; font-weight: 600; }
   background: currentColor;
 }
 
+.recording-stage[data-listening="true"] .mic-icon {
+  border-color: #438466;
+  color: #236147;
+  box-shadow: 0 0 0 .4rem #dcefe4;
+}
+
+.hands-free-status {
+  display: grid;
+  justify-items: center;
+  gap: .2rem;
+  margin-top: .85rem;
+  color: #236147;
+  font-size: .875rem;
+}
+
+.hands-free-status span { color: #394d63; }
+
+button.hands-free-toggle[aria-pressed="true"] {
+  border-color: #438466;
+  background: #e3f3e9;
+  color: #20553d;
+  font-weight: 650;
+}
+
+.hands-free-toggle span {
+  margin-inline-start: .3rem;
+  padding: .12rem .32rem;
+  border-radius: .25rem;
+  background: #edf1f6;
+  font-size: .75rem;
+}
+
+button.hands-free-toggle[aria-pressed="true"] span {
+  background: #236147;
+  color: #fff;
+}
+
 .recording-state { margin: 1rem 0 .9rem; font-weight: 600; }
 .hint { margin: 0; max-width: 24rem; color: #536176; font-size: .875rem; line-height: 1.5; }
 .controls { display: flex; flex-wrap: wrap; gap: .6rem; }
