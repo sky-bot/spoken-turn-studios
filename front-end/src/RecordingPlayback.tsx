@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
-export function RecordingPlayback({ wav, busy }: { wav: Blob | null; busy: boolean }) {
+export function RecordingPlayback({ wav, busy, onPlayingChange }: {
+  wav: Blob | null
+  busy: boolean
+  onPlayingChange?: (playing: boolean) => void
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [error, setError] = useState('')
 
@@ -10,14 +14,20 @@ export function RecordingPlayback({ wav, busy }: { wav: Blob | null; busy: boole
     const audio = new Audio(url)
     audioRef.current = audio
     setError('')
-    audio.onerror = () => setError('Could not play the server recording.')
+    const onStopped = () => onPlayingChange?.(false)
+    audio.onpause = audio.onended = onStopped
+    audio.onerror = () => {
+      onStopped()
+      setError('Could not play the server recording.')
+    }
     return () => {
       audioRef.current = null
-      audio.onerror = null
+      audio.onerror = audio.onpause = audio.onended = null
+      onStopped()
       audio.pause()
       URL.revokeObjectURL(url)
     }
-  }, [wav])
+  }, [wav, onPlayingChange])
 
   useEffect(() => {
     if (busy) audioRef.current?.pause()
@@ -29,10 +39,13 @@ export function RecordingPlayback({ wav, busy }: { wav: Blob | null; busy: boole
     setError('')
     try {
       audio.currentTime = 0
+      onPlayingChange?.(true)
       await audio.play()
     } catch (cause) {
+      if (audioRef.current !== audio) return
+      onPlayingChange?.(false)
       if (cause instanceof DOMException && cause.name === 'AbortError') return
-      if (audioRef.current === audio) setError('Could not play the server recording.')
+      setError('Could not play the server recording.')
     }
   }
 

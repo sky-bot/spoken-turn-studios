@@ -6,6 +6,8 @@ import time
 from contextlib import asynccontextmanager
 from uuid import UUID
 
+from starlette.websockets import WebSocketState
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from accounts import (
@@ -117,8 +119,9 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
 
     async def send_booking_response(event: dict) -> None:
         nonlocal speech_task
-        await websocket.send_json(event)
-        if synthesizer is not None and latest_turn_id == event["turn_id"]:
+        audio_pending = synthesizer is not None and latest_turn_id == event["turn_id"]
+        await websocket.send_json({**event, "audio_pending": audio_pending})
+        if audio_pending:
             speech_task = asyncio.create_task(send_booking_audio(
                 synthesizer, event["type"], event["turn_id"], event["draft_version"], event["text"],
             ))
@@ -195,6 +198,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         previous_turn: asyncio.Task[None] | None,
         turn_readback: BookingReadback | None,
         turn_requested_field: RequestedFields | None,
+        hands_free: bool,
     ):
         started = time.perf_counter()
         text = ""
@@ -225,6 +229,10 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
                     })
             if booking_extractor is not None:
                 await send_booking_draft(booking_extractor, turn_id, text, previous_turn, turn_readback, turn_requested_field)
+            if hands_free:
+                async with send_lock:
+                    if websocket.application_state == WebSocketState.CONNECTED and await can_send():
+                        await websocket.send_json({"type": "turn_processed", "turn_id": turn_id})
         except WebSocketDisconnect:
             return
 
@@ -279,13 +287,16 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
                     task = asyncio.create_task(
                         send_transcript(
                             transcriber, response.turn_id, wav, bool(response.pcm),
-                            previous_draft_turn, readback_at_start, requested_field_at_start,
+                            previous_draft_turn, readback_at_start, requested_field_at_start, response.hands_free,
                         )
                     )
                     if booking_extractor is not None:
                         previous_draft_turn = task
                     pending.add(task)
                     task.add_done_callback(pending.discard)
+                elif response.hands_free:
+                    async with send_lock:
+                        await websocket.send_json({"type": "turn_processed", "turn_id": response.turn_id})
             elif response is not None:
                 async with send_lock:
                     if response["type"] == "turn_started":
