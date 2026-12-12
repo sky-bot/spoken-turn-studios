@@ -14,7 +14,8 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   accountControls?: ReactNode
   accountStatus?: ReactNode
 }) {
-  const connection = useBackendConnection(authorized)
+  const [callEnded, setCallEnded] = useState(false)
+  const connection = useBackendConnection(authorized && !callEnded)
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, timing } = recording
@@ -31,10 +32,10 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const finishing = state.phase === 'finishing' || state.phase === 'awaiting-wav'
   const busy = state.phase === 'recording' || finishing
   const micActive = microphone.status === 'active'
-  const canRecord = authorized && micActive && connection.status === 'Connected' && !finishing && !recovering
   const readbackPlayer = useRef<HTMLAudioElement | null>(null)
   const [interruptedReadbackId, setInterruptedReadbackId] = useState<string>()
   const response = connection.response
+  const bookingComplete = Boolean(response?.reservationId)
   const responseAudio = response?.audio?.phase === 'ready' ? response.audio.base64 : undefined
   const responseTitle = response?.kind === 'booking_readback' ? 'Booking read-back'
     : response?.kind === 'booking_question' ? 'Booking question'
@@ -51,6 +52,28 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId
     : response?.audioPending && !response.audio && interruptedReadbackId !== response.turnId
   const agentBusy = recording.processing || responsePending || responsePlaying
+  function endCall() {
+    recording.cancelHandsFree()
+    setHandsFree(false)
+    microphone.disable()
+    setCallEnded(true)
+  }
+
+  const closeCompletedCall = useEffectEvent(endCall)
+  useEffect(() => {
+    if (!bookingComplete || callEnded || recovering || connection.status !== 'Connected') return
+    if (!micActive || (!busy && !agentBusy)) {
+      closeCompletedCall()
+      return
+    }
+    if (busy || recording.processing || responsePlaying) return
+    // Allow the audio delivery or decoding to settle before closing a booked call.
+    const deadline = window.setTimeout(closeCompletedCall, 15_000)
+    return () => window.clearTimeout(deadline)
+  }, [bookingComplete, callEnded, recovering, connection.status, micActive, busy, agentBusy,
+    recording.processing, responsePlaying])
+  const canRecord = authorized && micActive && !callEnded && connection.status === 'Connected' &&
+    !finishing && !recovering && !bookingComplete
   const listening = handsFree && canRecord && !agentBusy
   const handleSpeech = useEffectEvent((message: SpeechMessage) => {
     if (!listening) return
@@ -108,9 +131,19 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     return recording.start()
   }
 
+  function enableMicrophone() {
+    if (callEnded) {
+      connection.startFreshCall()
+      recording.reset()
+      setInterruptedReadbackId(undefined)
+      setCallEnded(false)
+    }
+    void microphone.enable()
+  }
+
   function prepareToTalk() {
     if (!authorized) onAuthRequired()
-    else if (!recovering && !micActive) void microphone.enable()
+    else if (!recovering && !micActive) enableMicrophone()
   }
 
   return (
@@ -131,11 +164,11 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             <h2 id="recording-title">Microphone test</h2>
             <div className="connection-controls">
               {authorized ? (
-                <p className="connection" data-status={connection.status} role="status">{recovering ? connection.status === 'Connected' ? 'Recovering your booking confirmation…' : 'Reconnecting…' : connection.status}</p>
+                <p className="connection" data-status={callEnded ? 'Call ended' : connection.status} role="status">{callEnded ? 'Call ended' : recovering ? connection.status === 'Connected' ? 'Recovering your booking confirmation…' : 'Reconnecting…' : connection.status}</p>
               ) : (
                 <button type="button" onClick={onAuthRequired}>Sign in to connect</button>
               )}
-              {authorized && disconnected && (
+              {authorized && disconnected && !callEnded && (
                 <button type="button" onClick={() => { recording.clearDraft(); connection.reconnect() }}>Reconnect</button>
               )}
             </div>
@@ -144,7 +177,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             <p className="booking-draft hint" role="alert">Connection interrupted. Reconnect to recover your booking.</p>
           )}
           {connection.resumed && !recovering && !needsReconnect && <p className="booking-draft hint">{response?.reservationId ? 'Call resumed. Booking confirmation recovered.' : 'Call resumed. Repeat any turn that was interrupted.'}</p>}
-          {connection.demo !== 'hidden' && connection.status === 'Connected' && (
+          {!callEnded && connection.demo !== 'hidden' && connection.status === 'Connected' && (
             <div className="booking-draft">
               <button type="button" disabled={connection.demo !== 'ready' || busy} onClick={connection.armDemoDisconnect}>
                 Simulate disconnect after booking
@@ -152,8 +185,19 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               {connection.demo === 'armed' && <p className="hint">The next successful booking will disconnect before the outcome is sent.</p>}
             </div>
           )}
-          <div className="recording-stage">
+          <div className="recording-stage" data-listening={listening && !busy}>
             <span className="mic-icon" aria-hidden="true"><i /></span>
+            {handsFree && (
+              <div className="hands-free-status" aria-live="polite">
+                <strong>Hands-free is on</strong>
+                <span>
+                  {state.phase === 'recording' ? 'Recording…'
+                    : bookingComplete ? 'Finishing your call…'
+                    : finishing || agentBusy ? 'Waiting for the agent…'
+                    : listening ? 'Listening…' : 'Paused'}
+                </span>
+              </div>
+            )}
             <label className="recording-state" htmlFor="input-level">Microphone level</label>
             <meter id="input-level" min={0} max={100} value={microphone.level} />
             <button
@@ -164,10 +208,13 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               onClick={() => {
                 if (!authorized) onAuthRequired()
                 else if (micActive) {
-                  recording.cancelHandsFree()
-                  setHandsFree(false)
-                  microphone.disable()
-                } else void microphone.enable()
+                  if (response?.reservationId) endCall()
+                  else {
+                    recording.cancelHandsFree()
+                    setHandsFree(false)
+                    microphone.disable()
+                  }
+                } else enableMicrophone()
               }}
             >
               {microphone.status === 'active' ? 'Disable microphone' :
@@ -179,16 +226,13 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             <div>
               <p className="hint" id="push-to-talk-help">
                 {handsFree
-                  ? 'Speak when the console says it’s listening. Pause to send your turn.'
+                  ? 'Speak when you see Listening. Pause to send your turn. Hands-free stays on between turns.'
                   : !authorized ? 'Sign in to use Push to talk.'
                   : !micActive ? 'Select Push to talk to enable the microphone.'
                     : 'Hold the button or focus it and hold Space. Release to finish.'}
               </p>
-              {handsFree && <p className="hint" aria-live="polite">
-                {!busy && (listening ? 'Listening…' : agentBusy ? 'Waiting for the agent…' : 'Hands-free paused.')}
-              </p>}
               <p className="hint" aria-live="polite">
-                {state.phase === 'recording' && 'Recording…'}
+                {!handsFree && state.phase === 'recording' && 'Recording…'}
                 {state.phase === 'finishing' && 'Finishing recording…'}
                 {state.phase === 'awaiting-wav' && `Server received ${state.bytes.toLocaleString()} audio bytes. Waiting for the recording…`}
                 {state.phase === 'received' && `Server received ${state.bytes.toLocaleString()} audio bytes.`}
@@ -197,14 +241,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             </div>
             <div className="controls">
               <button
+                className="hands-free-toggle"
                 type="button"
                 aria-pressed={handsFree}
-                disabled={!authorized || !micActive || recovering || (!handsFree && (!canRecord || busy))}
+                disabled={!authorized || !micActive || recovering || bookingComplete || (!handsFree && (!canRecord || busy))}
                 onClick={() => {
                   if (handsFree) recording.cancelHandsFree()
                   setHandsFree(!handsFree)
                 }}
-              >Hands-free</button>
+              >Hands-free <span aria-hidden="true">{handsFree ? 'On' : 'Off'}</span></button>
               {!handsFree && <button
                 className="push-to-talk"
                 type="button"
@@ -297,6 +342,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               </section>
             )}
           </div>
+          {callEnded && <p className="booking-draft hint">Microphone is off. Enable it to start a new call.</p>}
           {connection.trace.length > 0 && (
             <details className="booking-draft">
               <summary>Call trace</summary>

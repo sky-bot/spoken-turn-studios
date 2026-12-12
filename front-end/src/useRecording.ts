@@ -344,8 +344,18 @@ export function useRecording(
     active.current?.stop()
   }
 
+  function reset() {
+    cancelResults.current?.()
+    cancelProcessing.current?.()
+    setState({ phase: 'idle' })
+    setWav(null)
+    setTranscript(null)
+    setBookingDraft(null)
+    setTiming(null)
+  }
+
   return {
-    state, wav, transcript, bookingDraft, timing, processing, start, stop,
+    reset, state, wav, transcript, bookingDraft, timing, processing, start, stop,
     cancelHandsFree: () => active.current?.cancelHandsFree(),
     clearDraft: () => setBookingDraft(null),
   }

@@ -209,5 +209,7 @@ class BookingConversation:
             f"You're booked for {spoken_date(details.date)} at {details.time} "
             f"for {details.party_size} {guests}, under {details.guest_name}"
         )
-        return self._response(turn_id, text.rstrip(".") + ". Thank you for your reservation.", "booked", reservation_id=reservation.id,
-                              attempt_id=readback.attempt_id)
+        return self._response(
+            turn_id, text.rstrip(".") + ". Thank you for booking with us.", "booked",
+            reservation_id=reservation.id, attempt_id=readback.attempt_id,
+        )

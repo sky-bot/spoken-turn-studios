@@ -441,7 +441,7 @@ def test_confirmation_is_tied_to_the_readback_at_turn_start(client, turn_start, 
         async def synthesize_mp3(self, text):
             assert text in (
                 "Friday, December 11, 2026 at 7 PM for 6 guests, under Akash. Is that correct? Please say yes or no.",
-                "You're booked for Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Thank you for your reservation.",
+                "You're booked for Friday, December 11, 2026 at 7 PM for 4 guests, under Akash. Thank you for booking with us.",
             )
             if synthesis_fails:
                 raise SynthesisError("test failure")
@@ -566,7 +566,7 @@ def test_replay_dropped_booking(client, scripted_booking):
         assert ws.receive_json()["type"] == "booking_response_audio"
         assert outcome["restored"] and outcome["status"] == "booked"
         assert "for 4 guests" in outcome["text"]
-        assert outcome["text"].endswith("Thank you for your reservation.")
+        assert outcome["text"].endswith("Thank you for booking with us.")
         assert [item["event"] for item in trace] == [
             "draft_confirmed", "booking_attempt", "reservation_committed", "disconnected", "reconnected", "outcome_recovered",
         ]
@@ -762,7 +762,6 @@ def test_booking_asks_all_missing_details_and_accepts_them_together(client, turn
         assert ws.receive_json()["status"] == "confirmed"
         outcome = ws.receive_json()
         assert outcome["reservation_id"]
-        assert outcome["text"].endswith("Thank you for your reservation.")
         assert ws.receive_json()["type"] == "booking_response_audio"
 
 

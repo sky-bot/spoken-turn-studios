@@ -137,6 +137,18 @@ export function useBackendConnection(enabled: boolean) {
     }
   }, [attempt, enabled])
 
+  function startFreshCall() {
+    callId.current = ''
+    setResponse(null)
+    setRestoredDraft(null)
+    setResumed(false)
+    setTrace([])
+    setDemo('hidden')
+    setBookingInterrupted(false)
+    setRecoveringBooking(false)
+    setStatus('Connecting')
+  }
+
   function reconnect() {
     setResponse(null)
     setResumed(false)
@@ -158,6 +170,6 @@ export function useBackendConnection(enabled: boolean) {
     setBookingInterrupted(false)
   }, [])
 
-  return { status, reconnect, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
+  return { status, reconnect, startFreshCall, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
     bookingInterrupted, recoveringBooking, finishRecovery }
 }
