@@ -2,6 +2,10 @@
 
 A voice-first platform for building, testing, and tracing real-time AI agents.
 
+[Watch the 49-second Hands-free demo](docs/hands-free-demo.mp4) · [Follow the reservation ID](docs/hands-free-trace.json) · [Replay the dropped booking](#replay-the-dropped-booking) · [Latency baseline](docs/booking-latency-baseline.md) · [Streaming and voice results](docs/streaming-results.md)
+
+The demo uses a synthetic caller in Edge with live Deepgram and local Ollama. Listen for an 850 ms pause, followed by a correction from four guests to six during the read-back. The connection drops after the save. On reconnect, the same reservation ID returns and availability stays at four bookings and fourteen seats. The captions show inventory from the demo API. The soundtrack uses the caller and response buffers scheduled in the browser.
+
 [Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
 
 ## Run locally
@@ -22,7 +26,7 @@ If you already have `backend/.venv`, skip the virtual environment creation comma
 
 To enable transcription, copy `backend/.env.example` to `backend/.env` and fill in `DEEPGRAM_API_KEY`. FastAPI reads it at startup. A process environment variable of the same name takes precedence. If you already have the virtual environment, rerun the requirements install above before restarting FastAPI.
 
-With a key configured, FastAPI sends the completed WAV to Deepgram and then sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, the agent asks the caller to repeat, keeps the booking draft, and leaves the recording available for playback. Playback also works without a key.
+With a key configured, FastAPI forwards microphone PCM to Deepgram as it arrives, including speech in turns you later cancel. Cancellation discards the result. Only a validated end of turn can update the draft. If the live stream fails or returns no final text, FastAPI retries with the completed WAV. It sends a `transcript` JSON message on `/ws` with the same `turn_id` and a `text` field. If transcription fails, the agent asks the caller to repeat, keeps the booking draft, and leaves the recording available for playback. Playback also works without a key.
 
 ### Accounts
 
@@ -58,7 +62,7 @@ To check the microphone, select **Enable microphone**, allow access, and speak. 
 
 If the console acknowledges the PCM byte count and playback stays unavailable, check that the running backend includes BE-04. In the browser’s Network panel, the incoming `turn_ended` message should be followed by a binary WAV on `/ws`.
 
-**Turn timings** shows how long you held push-to-talk, the final audio flush, acknowledgement, WAV delivery, transcript wait, and transcript UI update. Release-to-transcript is measured through React's DOM update. Press-to-transcript includes speaking and pauses. WAV encoding and the transcription request are separate backend measurements that can overlap the browser timings. The request duration includes the provider round trip.
+**Turn timings** shows how long you held push-to-talk, the final audio flush, acknowledgement, WAV delivery, transcript wait, and transcript UI update. Release-to-transcript is measured through React's DOM update. Press-to-transcript includes speaking and pauses. WAV encoding and the transcription request are separate backend measurements that can overlap the browser timings. For live recognition the displayed duration measures the wait remaining after submission, including any fallback. Batch recognition includes the full provider round trip.
 
 To replace the speech recognizer, implement the `Transcriber` interface in `backend/transcription.py` and update `configured_transcriber` to supply the new implementation. The WebSocket sends provider-neutral transcript events and includes `transcription_provider` and `transcription_request_ms` when it calls a provider.
 
@@ -74,7 +78,7 @@ The mock restaurant accepts bookings from today through 14 days from today, incl
 
 #### Spoken read-back
 
-Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console plays the MP3 through the active audio session when it arrives. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
+Spoken read-back uses the same `DEEPGRAM_API_KEY` as transcription. The default voice is `aura-2-thalia-en`. To change it, set `DEEPGRAM_TTS_MODEL` in `backend/.env` and restart FastAPI. Set it to an empty value for text-only read-back. Deepgram receives the read-back text, including the guest name. The text appears immediately. With the microphone enabled, the console schedules 80 ms chunks of 24 kHz PCM as they arrive and assembles a WAV for replay. Older clients can still request a complete MP3. The audio controls under **Booking read-back** let you replay it or start it manually if automatic playback is unavailable. Push-to-talk stops playback and cancels any pending audio request for the previous turn. The text remains available if synthesis is disabled or fails.
 
 Try saying “Tomorrow.” The agent asks for the time, party size, and name in one response. Answer “Seven p.m. for four under Priya.” The receptionist keeps the date and reads back the completed draft. Say “Yes” to book and hear the confirmation and thank-you.
 
@@ -91,6 +95,8 @@ The command prints the trace and checks that reconnect recovered the committed r
 For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and start the backend. Sign in, enable the microphone, and collect the complete read-back. Click **Simulate disconnect after booking**, then say “Yes.” After the connection drops, click **Reconnect** in the same tab. The console replays the booked outcome, shows the reservation ID, and displays the attempt in **Call trace**. If a connection drops mid-recording, reconnect and repeat the interrupted turn. Reconnect can resume a disconnected call for 30 minutes in the same tab and sign-in session while the backend stays running. Refreshing the page starts a new call and does not clear previously booked reservations.
 
 Open **Account → Demo inventory → Reset demo reservations** to clear the shared mock bookings for the active window. Confirm the reset to see all dates return to five reservations and 20 guests. Reservations outside that window are preserved. Restarting the backend clears all mock bookings and call sessions.
+
+See [booking response-time measurement](docs/booking-latency.md) for baseline fixtures and reporting.
 
 ## Run tests
 
@@ -119,4 +125,18 @@ npm --prefix front-end test -- src/pcmCapture.test.ts
 
 The frontend feeds the WAVs through the real AudioWorklet processor at 16 and 48 kHz and checks turn boundaries and PCM output. The backend checks that each speech fixture runs through the WebSocket once and produces the expected draft using deterministic transcription and extraction doubles. The checks require no provider credentials.
 
-In the browser, enable **Hands-free**, wait for **Listening…**, and say “Tomorrow at seven p.m. … for four under Priya” with a brief pause at the ellipsis. On a fresh draft, try “Tomorrow at seven p.m. for six … actually, make that four, under Priya.” Each should produce one transcript and a draft for four. Leave the mic listening while you stay quiet with a steady fan running and check that no transcript appears. The detector allows one second of quiet before sending a turn.
+In the browser, enable **Hands-free**, wait for **Listening…**, and say “Tomorrow at seven p.m. … for four under Priya” with a brief pause at the ellipsis. On a fresh draft, try “Tomorrow at seven p.m. for six … actually, make that four, under Priya.” Each should produce one transcript and a draft for four. Leave the mic listening while you stay quiet with a steady fan running and check that no transcript appears. The detector waits for one second of quiet early in a request and 900 ms after the speech spans at least three seconds.
+
+### Interrupt a read-back
+
+Enable Hands-free, then say a correction during the spoken summary. The microphone retains 200 ms of pre-roll. The browser stops queued playback and the server cancels synthesis on the new turn. After a changed draft, say yes to the revised read-back. Use headphones when testing to reduce speaker bleed.
+
+For the live browser check, start a dedicated local demo with the built frontend and backend on the same origin, Edge installed, Deepgram configured, Ollama running and `BOOKING_DEMO_DISCONNECT=1`. The script creates a test account and saves one mock booking for six tomorrow. Pass the local port as the argument. It does not reset inventory.
+
+```powershell
+npm install --no-save --prefix .browser-tools playwright-core
+$env:NODE_PATH = "$PWD/.browser-tools/node_modules"
+node scripts/test_booking_interrupt.cjs 8143
+```
+
+The check feeds synthetic WAVs into the real AudioWorklet. It verifies interruption, preservation of the other details, a revised read-back, a single reservation ID and one capacity deduction after reconnect.

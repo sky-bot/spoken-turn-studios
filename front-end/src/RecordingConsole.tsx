@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { saveLatencySample } from './bookingLatency'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
@@ -15,9 +16,10 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   accountStatus?: ReactNode
 }) {
   const [callEnded, setCallEnded] = useState(false)
-  const connection = useBackendConnection(authorized && !callEnded)
+  const measureLatency = new URLSearchParams(window.location.search).get('latency') === '1'
+  const connection = useBackendConnection(authorized && !callEnded, measureLatency)
   const microphone = useMicrophone()
-  const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
+  const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active', measureLatency)
   const { state, transcript, timing } = recording
   const [handsFree, setHandsFree] = useState(false)
   const [manualReadback, setManualReadback] = useState(false)
@@ -41,14 +43,44 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     : response?.kind === 'booking_question' ? 'Booking question'
       : response?.kind === 'booking_response' ? 'Booking outcome'
         : response?.kind === 'booking_retry' ? 'Agent response' : 'Booking confirmation'
+  const canPlay = !busy && micActive && (response?.restored || interruptedReadbackId !== response?.turnId)
   const autoplay = useReadbackAutoplay(
     microphone.audioContext,
-    !busy && microphone.status === 'active' && (response?.restored || interruptedReadbackId !== response?.turnId)
-      ? responseAudio : undefined,
+    canPlay ? responseAudio : undefined,
     response?.turnId,
+    measureLatency,
+    response?.pcm,
+    canPlay,
   )
+  const { playback } = autoplay
+  useEffect(() => {
+    const sample = timing?.benchmark
+    if (response?.pcm && !response.pcm.done) return
+    if (!timing || !sample || sample.lastVoiceAt === undefined || !playback || !response ||
+      playback.turnId !== sample.turnId || response.turnId !== sample.turnId || response.audioReceivedAt === undefined) return
+
+    const scenario = response.reservationId ? 'confirmation'
+      : response.kind === 'booking_question' ? 'follow-up'
+        : response.kind === 'booking_readback' && window.sessionStorage.getItem('booking-latency-scenario') === 'correction'
+          ? 'correction' : undefined
+    if (!scenario) return
+
+    saveLatencySample({
+      turnId: sample.turnId, mode: sample.mode, firstAfterRefresh: sample.firstAfterRefresh, scenario,
+      clock: playback.clock,
+      endOfTurnMs: timing.releasedAt - sample.lastVoiceAt,
+      transcriptionMs: timing.transcriptionRequestMs,
+      extractionMs: response.extractionMs,
+      reservationWriteMs: response.reservationWriteMs,
+      firstAudioMs: response.firstAudioMs,
+      synthesisMs: response.synthesisMs,
+      browserPlaybackMs: playback.onsetAt - response.audioReceivedAt,
+      lastWordToPlaybackMs: playback.onsetAt - sample.lastVoiceAt,
+    })
+  }, [playback, response, timing])
+
   const responsePlaying = autoplay.playing || manualReadback || browserVoice || userPlayback
-  const responsePending = response?.audio?.phase === 'ready'
+  const responsePending = response?.pcm || response?.audio?.phase === 'ready'
     ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId
     : response?.audioPending && !response.audio && interruptedReadbackId !== response.turnId
   const agentBusy = recording.processing || responsePending || responsePlaying
@@ -74,10 +106,11 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     recording.processing, responsePlaying])
   const canRecord = authorized && micActive && !callEnded && connection.status === 'Connected' &&
     !finishing && !recovering && !bookingComplete
-  const listening = handsFree && canRecord && !agentBusy
+  const interruptible = response?.kind === 'booking_readback' && !recording.processing && !userPlayback
+  const listening = handsFree && canRecord && (!agentBusy || interruptible)
   const handleSpeech = useEffectEvent((message: SpeechMessage) => {
     if (!listening) return
-    if (message.type === 'speech_started') recording.start(true)
+    if (message.type === 'speech_started') startRecording(true)
     else recording.stop()
   })
 
@@ -122,13 +155,13 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     }
   }, [])
 
-  function startRecording() {
+  function startRecording(automatic = false) {
     autoplay.stop()
     readbackPlayer.current?.pause()
     window.speechSynthesis?.cancel()
     setBrowserVoice(false)
     setInterruptedReadbackId(response?.turnId)
-    return recording.start()
+    return recording.start(automatic)
   }
 
   function enableMicrophone() {
@@ -185,7 +218,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               {connection.demo === 'armed' && <p className="hint">The next successful booking will disconnect before the outcome is sent.</p>}
             </div>
           )}
-          <div className="recording-stage" data-listening={listening && !busy}>
+          <div className="recording-stage" data-listening={listening && !busy && !agentBusy}>
             <span className="mic-icon" aria-hidden="true"><i /></span>
             {handsFree && (
               <div className="hands-free-status" aria-live="polite">
@@ -193,6 +226,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                 <span>
                   {state.phase === 'recording' ? 'Recording…'
                     : bookingComplete ? 'Finishing your call…'
+                    : interruptible && responsePlaying ? 'Speaking… You can interrupt.'
                     : finishing || agentBusy ? 'Waiting for the agent…'
                     : listening ? 'Listening…' : 'Paused'}
                 </span>
@@ -306,12 +340,12 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                 {response.reservationId && (
                   <p className="hint">Reservation ID <code>{response.reservationId}</code></p>
                 )}
-                {responseAudio && (
+                {(responseAudio || autoplay.replayUrl) && (
                   <audio
                     key={response.turnId}
                     aria-label={`${responseTitle} audio`}
                     ref={attachReadbackPlayer}
-                    src={`data:audio/mpeg;base64,${responseAudio}`}
+                    src={autoplay.replayUrl ?? `data:audio/mpeg;base64,${responseAudio}`}
                     controls={!busy && !autoplay.playing && (!handsFree || (!recording.processing && !userPlayback && !browserVoice))}
                     onPlay={() => { setManualReadback(true); autoplay.stop() }}
                     onPause={() => setManualReadback(false)}
@@ -335,7 +369,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                   </>
                 )}
                 <p className="hint">
-                  {response.kind === 'booking_readback' && 'Say “Yes” or “No” in a separate recording.'}
+                  {response.kind === 'booking_readback' && (handsFree
+                    ? 'Say a correction at any time, or answer yes or no.'
+                    : 'Say “Yes” or “No” in a separate recording.')}
                   {response.status === 'confirmed' && 'Booking draft confirmed.'}
                   {response.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
                 </p>
@@ -350,6 +386,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                 {connection.trace.map((event, index) => (
                   <li key={`${event.at}-${index}`}>
                     {event.event.replaceAll('_', ' ')} · <code>{event.attempt_id}</code>
+                    {event.reservation_id && <> · Reservation <code>{event.reservation_id}</code></>}
                   </li>
                 ))}
               </ol>
