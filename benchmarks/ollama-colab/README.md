@@ -14,3 +14,15 @@ The T4 warm extraction median was **4.88× faster**. All **21/21** drafts matche
 A separate first request on a newly started Colab runtime timed out while the Ollama runner was loading. The log reported approximately 63 seconds to start the runner. The measured unloaded-model request therefore does **not** represent a fresh-runtime cold start. Free Colab GPU availability and runtime startup are variable, so this is a benchmark of warm extraction, not a hosting service-level result.
 
 See the notebook for the reproducible procedure and the JSON file for individual samples. No real booking data or service credentials were used.
+
+## Backend script
+
+The exact benchmark program executed by the notebook is also checked in at [`backend/benchmarks/ollama_extraction.py`](../../backend/benchmarks/ollama_extraction.py). The notebook installs dependencies, starts Ollama, then writes and runs this program in Colab. Keeping the script in `backend/` makes the extraction workload reviewable beside the application code.
+
+To run it on another GPU machine, start Ollama `0.40.19`, pull the pinned `qwen3:4b-instruct` model, install the backend dependencies, and run from the `backend` directory:
+
+```powershell
+python benchmarks/ollama_extraction.py
+```
+
+The script requires `nvidia-smi`, verifies the model digest and full GPU placement, and writes `colab-ollama-extraction-timings.json` in the current directory. It unloads the model before the first measured request. The notebook remains the recorded Colab execution environment for the results above.
