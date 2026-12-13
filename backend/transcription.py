@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -8,6 +9,8 @@ from typing import Protocol
 
 import httpx2
 from dotenv import dotenv_values
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 logger = logging.getLogger(__name__)
 ATTEMPT_TIMEOUT_SECONDS = 12
@@ -26,12 +29,63 @@ class Transcriber(Protocol):
     async def transcribe(self, wav: bytes) -> str: ...
 
 
+class LiveTranscript:
+    """One bounded, speculative stream. Only a validated turn_end can consume it."""
+
+    def __init__(self, key: str, rate: int):
+        self._audio: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=250)
+        self.task = asyncio.create_task(self._run(key, rate))
+
+    def feed(self, chunk: bytes | None) -> None:
+        if not self.task.done():
+            try:
+                self._audio.put_nowait(chunk)
+            except asyncio.QueueFull:
+                self.task.cancel()
+
+    async def finish(self) -> str | None:
+        self.feed(None)
+        done, _ = await asyncio.wait([self.task], timeout=3)
+        if not done:
+            self.task.cancel()
+            return None
+        return None if self.task.cancelled() else self.task.result()
+
+    async def _run(self, key: str, rate: int) -> str | None:
+        url = ("wss://api.deepgram.com/v1/listen?model=nova-3&language=en&smart_format=true"
+               f"&encoding=linear16&sample_rate={rate}&channels=1&endpointing=false")
+        try:
+            async with connect(url, additional_headers={"Authorization": f"Token {key}"},
+                               open_timeout=5, close_timeout=1) as ws:
+                while (chunk := await self._audio.get()) is not None:
+                    if chunk:
+                        await ws.send(chunk)
+                await ws.send('{"type":"CloseStream"}')
+                parts = []
+                async for message in ws:
+                    event = json.loads(message)
+                    if event.get("type") == "Error":
+                        return None
+                    if event.get("type") == "Metadata":
+                        return " ".join(parts).strip() or None
+                    if event.get("type") == "Results" and event.get("is_final"):
+                        text = event["channel"]["alternatives"][0]["transcript"]
+                        if text:
+                            parts.append(text)
+        except (OSError, WebSocketException, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            logger.warning("Live transcription unavailable, retrying with completed WAV")
+        return None
+
+
 class DeepgramTranscriber:
     name = "Deepgram"
 
     def __init__(self, client: httpx2.AsyncClient, api_key: str) -> None:
         self._client = client
         self._api_key = api_key
+
+    def start_stream(self, rate: int) -> LiveTranscript:
+        return LiveTranscript(self._api_key, rate)
 
     async def transcribe(self, wav: bytes) -> str:
         response = await self._request(wav)

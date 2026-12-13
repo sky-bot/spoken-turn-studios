@@ -50,6 +50,10 @@ function mockMicrophone(sampleRate = 48_000) {
     audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) }
     close = close
     resume = vi.fn().mockResolvedValue(undefined)
+    currentTime = 1
+    createBuffer = (_channels: number, count: number, rate: number) => ({
+      getChannelData: () => new Float32Array(count), duration: count / rate,
+    })
     decodeAudioData = vi.fn().mockResolvedValue({})
     createBufferSource() { return readbackSource }
     createMediaStreamSource() { return { connect: vi.fn() } }
@@ -549,7 +553,7 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
 })
 
 
-it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved outcome (%s)', async (mode) => {
+it.each(['push-to-talk', 'hands-free', 'streamed', 'text only'])('closes after the saved outcome (%s)', async (mode) => {
   const { readbackSource, stop } = mockMicrophone()
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
   const speak = vi.fn()
@@ -576,7 +580,13 @@ it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved out
     text: 'You are booked.', audio_pending: spoken })
   if (spoken) {
     expect(stop).not.toHaveBeenCalled()
-    receive({ ...booked, type: 'booking_response_audio', mp3_base64: 'SUQz' })
+    if (mode === 'streamed') {
+      receive({ ...booked, type: 'booking_response_audio_chunk', pcm_base64: 'AAAAAA==' })
+      expect(readbackSource.start).toHaveBeenCalledOnce()
+      receive({ ...booked, type: 'booking_response_audio_end' })
+    } else {
+      receive({ ...booked, type: 'booking_response_audio', mp3_base64: 'SUQz' })
+    }
     await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
     expect(stop).not.toHaveBeenCalled()
     expect(toggle.disabled).toBe(true)
@@ -601,4 +611,87 @@ it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved out
   expect(screen.queryByText('reservation-1')).toBeNull()
   expect(readbackSource.start).toHaveBeenCalledTimes(spoken ? 1 : 0)
   pause.mockRestore()
+})
+
+
+it('exports a last-word-to-playback sample for the same completed turn', async () => {
+  window.history.replaceState(null, '', '/?latency=1')
+  const { port } = mockMicrophone(1000)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  render(<RecordingConsole />)
+  try {
+    const socket = FakeSocket.instances[0]
+    expect(new URL(socket.url).searchParams.get('latency_timing')).toBe('1')
+    socket.readyState = FakeSocket.OPEN
+    act(() => socket.dispatchEvent(new Event('open')))
+    fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+    await screen.findByRole('button', { name: 'Disable microphone' })
+    const talk = screen.getByRole('button', { name: 'Push to talk' })
+    fireEvent.keyDown(talk, { key: ' ' })
+    fireEvent.keyUp(talk, { key: ' ' })
+    const turnId = JSON.parse(socket.send.mock.calls[0][0] as string).turn_id
+
+    const bytes = new ArrayBuffer(200)
+    const wav = new ArrayBuffer(244)
+    const data = new DataView(wav)
+    data.setUint32(0, 0x52494646)
+    data.setUint32(36, 0x64617461)
+    data.setUint32(40, 200, true)
+    data.setInt16(44, 8000, true)
+    const emit = (message: CaptureMessage) => port.dispatchEvent(new MessageEvent('message', { data: message }))
+    const reply = (value: object) => socket.dispatchEvent(new MessageEvent('message', {
+      data: value instanceof ArrayBuffer ? value : JSON.stringify(value),
+    }))
+    act(() => {
+      emit({ type: 'pcm', turnId, bytes })
+      emit({ type: 'stopped', turnId })
+      reply({ type: 'turn_ended', turn_id: turnId, received_bytes: 200 })
+      reply(wav)
+      reply({ type: 'transcript', turn_id: turnId, text: 'Tomorrow', transcription_request_ms: 20 })
+      reply({ type: 'booking_question', turn_id: turnId, draft_version: 1, text: 'What time?', extraction_ms: 40 })
+      reply({ type: 'booking_question_audio', turn_id: turnId, draft_version: 1, mp3_base64: 'SUQz', synthesis_ms: 60 })
+    })
+    await waitFor(() => {
+      const samples = JSON.parse(sessionStorage.getItem('booking-latency-samples') ?? '[]')
+      expect(samples).toHaveLength(1)
+      expect(samples[0]).toMatchObject({
+        turnId, mode: 'push-to-talk', scenario: 'follow-up', firstAfterRefresh: true,
+        transcriptionMs: 20, extractionMs: 40, synthesisMs: 60,
+      })
+      expect(samples[0].lastWordToPlaybackMs).toBeGreaterThan(0)
+    })
+  } finally {
+    pause.mockRestore()
+    window.history.replaceState(null, '', '/')
+    sessionStorage.removeItem('booking-latency-samples')
+  }
+})
+
+it('starts on the first PCM buffer and yields to a spoken read-back correction', async () => {
+  const { port, readbackSource } = mockMicrophone()
+  render(<RecordingConsole />)
+  const socket = FakeSocket.instances[0]
+  socket.readyState = FakeSocket.OPEN
+  act(() => socket.dispatchEvent(new Event('open')))
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  fireEvent.click(screen.getByRole('button', { name: 'Hands-free' }))
+  const receive = (type: string, fields = {}) => act(() => socket.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify({ type, turn_id: 'original', draft_version: 1, ...fields }),
+  })))
+  receive('booking_readback', { text: 'Table for six?', audio_pending: true })
+  receive('booking_readback_audio_chunk', { pcm_base64: 'AAAAAA==' })
+  expect(readbackSource.start).toHaveBeenCalledWith(1)
+  expect(screen.getByText('Playing response…')).toBeTruthy()
+  const listen = port.postMessage.mock.lastCall![0]
+  if (listen.type !== 'listen' || !listen.listenerId) throw Error('Expected interrupt listener')
+  act(() => port.dispatchEvent(new MessageEvent('message', {
+    data: { type: 'speech_started', listenerId: listen.listenerId },
+  })))
+  expect(readbackSource.stop).toHaveBeenCalledOnce()
+  expect(JSON.parse(String(socket.send.mock.calls[0][0]))).toMatchObject({ type: 'turn_start', hands_free: true })
+  receive('booking_readback_audio_chunk', { pcm_base64: 'AAAAAA==' })
+  receive('booking_readback_audio_end')
+  expect(readbackSource.start).toHaveBeenCalledOnce()
+  expect(screen.getByText('Recording…')).toBeTruthy()
 })

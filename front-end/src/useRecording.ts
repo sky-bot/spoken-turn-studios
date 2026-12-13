@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { trailingQuietMs } from './bookingLatency'
 import { isBookingDemoDisconnect } from './bookingDisconnect'
 import { readBookingDraft, type BookingDraftState } from './bookingDraft'
 import type { CaptureCommand, CaptureMessage, PcmCapture } from './pcmCaptureProtocol'
@@ -15,6 +16,12 @@ type TranscriptState =
   | { phase: 'error'; message: string }
 
 export type TurnTiming = {
+  benchmark?: {
+    turnId: string
+    mode: 'push-to-talk' | 'hands-free'
+    firstAfterRefresh: boolean
+    lastVoiceAt?: number
+  }
   heldMs: number
   flushMs: number
   acknowledgementMs: number
@@ -54,6 +61,7 @@ export function useRecording(
   socketRef: RefObject<WebSocket | null>,
   captureRef: RefObject<PcmCapture | null>,
   microphoneActive: boolean,
+  measureLatency = false,
 ) {
   const [state, setState] = useState<RecordingState>({ phase: 'idle' })
   const [wav, setWav] = useState<Blob | null>(null)
@@ -62,6 +70,7 @@ export function useRecording(
   const [timing, setTiming] = useState<TurnTiming | null>(null)
   const [processing, setProcessing] = useState(false)
   const cancelProcessing = useRef<(() => void) | null>(null)
+  const pageTurns = useRef(0)
   const cancelResults = useRef<(() => void) | null>(null)
   const active = useRef<{ stop: () => void; dispose: () => void; onMicrophoneStopped: () => void; cancelHandsFree: () => void } | null>(null)
 
@@ -199,6 +208,7 @@ export function useRecording(
     const { port, sampleRate } = capture
     const turnId = crypto.randomUUID()
     const startedAt = performance.now()
+    const firstAfterRefresh = pageTurns.current === 0
     let releasedAt = startedAt
     let endSentAt = startedAt
     let acknowledgedAt = startedAt
@@ -236,7 +246,14 @@ export function useRecording(
       const receivedAt = performance.now()
       if (data instanceof ArrayBuffer) {
         if (!awaitingWav) return
+        const quietMs = measureLatency ? trailingQuietMs(data, sampleRate) : undefined
         const audioTiming: TurnTiming = {
+          ...(measureLatency && {
+            benchmark: {
+              turnId, mode: handsFree ? 'hands-free' : 'push-to-talk', firstAfterRefresh,
+              lastVoiceAt: quietMs === undefined ? undefined : Math.min(releasedAt, endSentAt - quietMs),
+            },
+          }),
           startedAt,
           releasedAt,
           heldMs: releasedAt - startedAt,
@@ -295,7 +312,10 @@ export function useRecording(
       } else if (stopping) {
         endSentAt = performance.now()
         endSent = send(JSON.stringify({ type: 'turn_end', turn_id: turnId, pcm_bytes: pcmBytes }))
-        if (endSent && handsFree) waitForProcessing(socket, turnId)
+        if (endSent) {
+          pageTurns.current++
+          if (handsFree) waitForProcessing(socket, turnId)
+        }
       }
     }
 

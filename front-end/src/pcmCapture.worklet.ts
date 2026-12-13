@@ -9,6 +9,8 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 const energyWindowSeconds = 0.01
 const noiseSampleSeconds = 0.12
 const onsetSeconds = 0.035
+// Keep the full pause budget early in a request. After several seconds of
+// speech, trim the tail slightly while allowing the 850 ms correction pause.
 const trailingSilenceSeconds = 1
 
 class PcmCaptureProcessor extends AudioWorkletProcessor {
@@ -115,7 +117,9 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
       this.turnSamples += windowSize
       const quietThreshold = Math.max(0.010, this.noiseFloor * 1.6)
       this.quietSamples = rms < quietThreshold ? this.quietSamples + windowSize : 0
-      if (this.quietSamples >= sampleRate * trailingSilenceSeconds || this.turnSamples >= sampleRate * 30) {
+      const spokenSpan = (this.turnSamples - this.quietSamples) / sampleRate
+      const endpoint = spokenSpan >= 3 ? 0.9 : trailingSilenceSeconds
+      if (this.quietSamples >= sampleRate * endpoint || this.turnSamples >= sampleRate * 30) {
         this.speech = 'ended'
         this.port.postMessage({ type: 'speech_ended', listenerId } satisfies SpeechMessage)
       }

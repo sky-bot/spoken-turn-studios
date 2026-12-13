@@ -44,6 +44,10 @@ class AudioTurnSession:
         self._active_turn: TurnStart | None = None
         self._pcm = bytearray()
 
+    @property
+    def sample_rate(self) -> int | None:
+        return self._active_turn.sample_rate if self._active_turn else None
+
     def receive_pcm(self, chunk: bytes) -> dict[str, str | int] | None:
         if self._active_turn is None:
             return {"type": "error", "code": "no_active_turn"}

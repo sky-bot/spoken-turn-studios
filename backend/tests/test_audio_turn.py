@@ -880,3 +880,58 @@ def test_hands_free_fixture_updates_draft_once(client, turn_start, case):
 
     assert transcriber.calls == 1
     assert extractor.calls == [case["transcript"]]
+
+
+def test_latency_timing_measures_provider_stages_only_when_used(client, scripted_booking):
+    _, turn = scripted_booking
+    app.state.transcriber.texts = iter(("Today at 7 PM for six under Priya.", "Yes."))
+    with client.websocket_connect("/ws?latency_timing=1") as ws:
+        turn(ws, "details")
+        assert ws.receive_json()["type"] == "booking_draft"
+        readback = ws.receive_json()
+        assert readback["type"] == "booking_readback"
+        assert readback["extraction_ms"] >= 0
+        assert ws.receive_json()["synthesis_ms"] >= 0
+
+        turn(ws, "confirm")
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["type"] == "booking_confirmation"
+        outcome = ws.receive_json()
+        assert outcome["status"] == "booked"
+        assert outcome["reservation_write_ms"] >= 0
+        assert "extraction_ms" not in outcome
+        assert ws.receive_json()["synthesis_ms"] >= 0
+
+
+def test_stream_starts_before_completion_and_cancels_on_correction(client, scripted_booking):
+    _, turn = scripted_booking
+    cancelled = asyncio.Event()
+
+    class Voice:
+        async def stream_pcm(self, text):
+            yield bytes(4)
+            if "6 guests" in text:
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            yield bytes(2)
+
+    app.state.synthesizer = Voice()
+    with client.websocket_connect("/ws?speech=pcm24&latency_timing=1") as ws:
+        turn(ws, "original")
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["type"] == "booking_readback"
+        first = ws.receive_json()
+        assert first["type"] == "booking_readback_audio_chunk"
+        assert first["first_audio_ms"] >= 0
+        turn(ws, "changed")
+        client.portal.call(asyncio.wait_for, cancelled.wait(), 2)
+        assert ws.receive_json()["draft"]["party_size"] == 4
+        assert ws.receive_json()["draft_version"] == 2
+        chunks = [ws.receive_json(), ws.receive_json()]
+        assert [chunk["pcm_base64"] for chunk in chunks] == ["AAAAAA==", "AAA="]
+        assert all(chunk["turn_id"] == "changed" for chunk in chunks)
+        end = ws.receive_json()
+        assert end["type"] == "booking_readback_audio_end"
+        assert end["synthesis_ms"] >= chunks[0]["first_audio_ms"]

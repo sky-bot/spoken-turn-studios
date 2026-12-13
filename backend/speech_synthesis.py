@@ -1,5 +1,5 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
@@ -13,6 +13,8 @@ class SynthesisError(Exception):
 
 
 class SpeechSynthesizer(Protocol):
+    def stream_pcm(self, text: str) -> AsyncGenerator[bytes, None]: ...
+
     async def synthesize_mp3(self, text: str) -> bytes: ...
 
 
@@ -21,6 +23,34 @@ class DeepgramSynthesizer:
         self._client = client
         self._api_key = api_key
         self._model = model
+
+    async def stream_pcm(self, text: str) -> AsyncGenerator[bytes, None]:
+        # Raw mono PCM16 at 24 kHz. HTTP boundaries need not align with samples.
+        pending = b""
+        emitted = False
+        try:
+            async with self._client.stream(
+                "POST", "https://api.deepgram.com/v1/speak",
+                params={"model": self._model, "encoding": "linear16", "sample_rate": 24000, "container": "none"},
+                headers={"Authorization": f"Token {self._api_key}"},
+                json={"text": text},
+            ) as response:
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").split(";")[0].lower()
+                if content_type not in {"audio/l16", "audio/linear16", "audio/pcm", "application/octet-stream"}:
+                    raise SynthesisError("Unexpected PCM format")
+                async for part in response.aiter_bytes():
+                    pending += part
+                    while len(pending) >= 3840:  # 80 ms per browser buffer
+                        yield pending[:3840]
+                        emitted = True
+                        pending = pending[3840:]
+        except httpx2.HTTPError:
+            raise SynthesisError("Deepgram synthesis request failed") from None
+        if len(pending) % 2 or not (emitted or pending):
+            raise SynthesisError("Invalid PCM length")
+        if pending:
+            yield pending
 
     async def synthesize_mp3(self, text: str) -> bytes:
         try:

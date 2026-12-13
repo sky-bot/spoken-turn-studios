@@ -1,0 +1,54 @@
+{
+  "before": {
+    "date": "2026-12-14",
+    "reservations": 5,
+    "guests": 20
+  },
+  "saved": {
+    "date": "2026-12-14",
+    "reservations": 4,
+    "guests": 14
+  },
+  "after": {
+    "date": "2026-12-14",
+    "reservations": 4,
+    "guests": 14
+  },
+  "trace": [
+    {
+      "event": "draft_confirmed",
+      "at": "2026-12-13T12:41:51.108297+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b",
+      "draft_version": 2,
+      "date": "2026-12-14",
+      "party_size": 6
+    },
+    {
+      "event": "booking_attempt",
+      "at": "2026-12-13T12:41:51.108312+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b"
+    },
+    {
+      "event": "reservation_committed",
+      "at": "2026-12-13T12:41:51.108368+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b",
+      "reservation_id": "1848f00747af4ad6888855b94c3040c0"
+    },
+    {
+      "event": "disconnected",
+      "at": "2026-12-13T12:41:51.128735+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b"
+    },
+    {
+      "event": "reconnected",
+      "at": "2026-12-13T12:41:54.748900+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b"
+    },
+    {
+      "event": "outcome_recovered",
+      "at": "2026-12-13T12:41:54.749021+00:00",
+      "attempt_id": "949423cd9b1e44568a1633ce4f23fe3b",
+      "reservation_id": "1848f00747af4ad6888855b94c3040c0"
+    }
+  ]
+}
