@@ -97,3 +97,26 @@ Open **Account → Demo inventory → Reset demo reservations** to clear the sha
 - Frontend, from `front-end` after `npm ci`: `npm test`. The tests mock the WebSocket and microphone.
 - Backend, from the repository root: install the test dependencies with `.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt`, then run `.\backend\.venv\Scripts\python.exe -m pytest -q`. The WebSocket tests decode the returned WAV and compare its PCM bytes with the input.
 - Frontend type check and production build, from `front-end`: `npm run build`.
+
+
+### Hands-free regression fixtures
+
+The mono 16 kHz WAVs and expected results live in [tests/fixtures/hands-free](tests/fixtures/hands-free). The spoken fixtures use synthesized speech. Both contain an 850 ms pause between clauses. The correction is mixed with the same synthetic fan noise used in the noise-only fixture.
+
+| Fixture | Expected result |
+| --- | --- |
+| `pause.wav` | One turn for tomorrow at 7 PM, four guests, under Priya |
+| `correction.wav` | One turn with the party size corrected from six to four before submission |
+| `fan.wav` | No turn during three seconds of fan noise with a brief transient |
+| `silence.wav` | No turn during three seconds of silence |
+
+Run both checks from the repository root with the frontend and backend test dependencies installed.
+
+```powershell
+npm --prefix front-end test -- src/pcmCapture.test.ts
+.\backend\.venv\Scripts\python.exe -m pytest -q backend/tests/test_audio_turn.py -k hands_free_fixture
+```
+
+The frontend feeds the WAVs through the real AudioWorklet processor at 16 and 48 kHz and checks turn boundaries and PCM output. The backend checks that each speech fixture runs through the WebSocket once and produces the expected draft using deterministic transcription and extraction doubles. The checks require no provider credentials.
+
+In the browser, enable **Hands-free**, wait for **Listening…**, and say “Tomorrow at seven p.m. … for four under Priya” with a brief pause at the ellipsis. On a fresh draft, try “Tomorrow at seven p.m. for six … actually, make that four, under Priya.” Each should produce one transcript and a draft for four. Leave the mic listening while you stay quiet with a steady fan running and check that no transcript appears. The detector allows one second of quiet before sending a turn.

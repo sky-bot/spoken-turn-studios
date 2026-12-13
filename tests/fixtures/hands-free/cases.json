@@ -1,0 +1,34 @@
+[
+  {
+    "file": "pause.wav",
+    "turns": 1,
+    "pause_ms": 850,
+    "transcript": "Tomorrow at 7 PM for four under Priya.",
+    "draft": {
+      "date": "Tomorrow",
+      "time": "7 PM",
+      "party_size": 4,
+      "guest_name": "Priya"
+    }
+  },
+  {
+    "file": "correction.wav",
+    "turns": 1,
+    "pause_ms": 850,
+    "transcript": "Tomorrow at 7 PM for six, actually make that four, under Priya.",
+    "draft": {
+      "date": "Tomorrow",
+      "time": "7 PM",
+      "party_size": 4,
+      "guest_name": "Priya"
+    }
+  },
+  {
+    "file": "fan.wav",
+    "turns": 0
+  },
+  {
+    "file": "silence.wav",
+    "turns": 0
+  }
+]

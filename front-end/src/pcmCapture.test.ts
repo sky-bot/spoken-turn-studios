@@ -1,3 +1,7 @@
+// @vitest-environment node
+
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CaptureCommand, CaptureMessage, SpeechMessage } from './pcmCaptureProtocol'
 
@@ -77,8 +81,87 @@ it('keeps the speech onset and signals one end after trailing silence', async ()
   expect(new Int16Array(onset.bytes).slice(-40).every((sample) => sample === 8192)).toBe(true)
   input(400, 0)
   input(30, 0.25)
-  input(790, 0)
+  input(990, 0)
   expect(messages.some(({ type }) => type === 'speech_ended')).toBe(false)
   input(900, 0)
   expect(messages.filter(({ type }) => type === 'speech_ended')).toEqual([{ type: 'speech_ended', listenerId: 1 }])
+})
+
+
+const fixtureDirectory = resolve('..', 'tests', 'fixtures', 'hands-free')
+const handsFreeCases: { file: string; turns: number }[] = JSON.parse(
+  readFileSync(resolve(fixtureDirectory, 'cases.json'), 'utf8'),
+)
+
+const playbackCases = handsFreeCases.flatMap((fixture) =>
+  [16_000, 48_000].map((sampleRate) => ({ ...fixture, sampleRate })),
+)
+
+it.each(playbackCases)('detects the expected turns in $file at $sampleRate Hz', async ({ file, turns, sampleRate }) => {
+  vi.resetModules()
+  const wav = readFileSync(resolve(fixtureDirectory, file))
+  const sourceRate = wav.readUInt32LE(24)
+  const sampleCount = wav.readUInt32LE(40) / 2
+  const sampleAt = (index: number) => wav.readInt16LE(44 + 2 * index) / 32_768
+  const samples = Float32Array.from({ length: sampleCount * sampleRate / sourceRate }, (_, index) => {
+    const position = index * sourceRate / sampleRate
+    const left = Math.floor(position)
+    const right = Math.min(left + 1, sampleCount - 1)
+    const weight = position - left
+    return sampleAt(left) * (1 - weight) + sampleAt(right) * weight
+  })
+  // The fan is quieter than this marker, so this finds speech after the internal pause.
+  let finalSpeech = samples.length - 1
+  while (finalSpeech >= 0 && Math.abs(samples[finalSpeech]) <= 0.07) finalSpeech--
+  const startedAt: number[] = []
+  const endedAt: number[] = []
+  const chunks: ArrayBuffer[] = []
+  let offset = 0
+  let stopped = 0
+  const turnId = 'fixture'
+  const port = {
+    onmessage: (_event: MessageEvent<CaptureCommand>) => {},
+    postMessage(message: CaptureMessage | SpeechMessage, transfer?: ArrayBuffer[]) {
+      const data = structuredClone(message, { transfer })
+      if (data.type === 'speech_started') {
+        startedAt.push(offset)
+        command({ type: 'start', turnId, chunkSamples: sampleRate / 50, handsFree: true })
+      } else if (data.type === 'speech_ended') {
+        endedAt.push(offset)
+        command({ type: 'stop', turnId })
+      } else if (data.type === 'pcm') {
+        chunks.push(data.bytes)
+      } else if (data.type === 'stopped') {
+        stopped++
+      }
+    },
+  }
+  function command(data: CaptureCommand) {
+    port.onmessage(new MessageEvent('message', { data }))
+  }
+  const register = vi.fn()
+  vi.stubGlobal('AudioWorkletProcessor', class { port = port })
+  vi.stubGlobal('registerProcessor', register)
+  vi.stubGlobal('sampleRate', sampleRate)
+  await import('./pcmCapture.worklet')
+  const processor = new (register.mock.calls[0][1])()
+  command({ type: 'listen', listenerId: 1 })
+
+  // Use the same 128-sample blocks that the browser supplies to the worklet.
+  for (; offset < samples.length; offset += 128) {
+    processor.process([[samples.subarray(offset, offset + 128)]])
+  }
+  expect(startedAt).toHaveLength(turns)
+  expect(endedAt).toHaveLength(turns)
+  expect(stopped).toBe(turns)
+  if (turns === 0) {
+    expect(chunks).toHaveLength(0)
+  } else {
+    const firstSpeech = samples.findIndex((sample) => Math.abs(sample) > 0.07)
+    expect(startedAt[0]).toBeLessThan(firstSpeech + sampleRate / 5)
+    expect(endedAt[0]).toBeGreaterThan(finalSpeech + sampleRate * 0.85)
+    expect(chunks.reduce((total, chunk) => total + chunk.byteLength, 0)).toBeGreaterThan(
+      (finalSpeech - firstSpeech) * 2,
+    )
+  }
 })
