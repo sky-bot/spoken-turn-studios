@@ -4,6 +4,7 @@ import struct
 import wave
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from time import time
 from uuid import uuid4
 
@@ -818,3 +819,64 @@ def test_hands_free_discards_cancelled_audio_and_completes_text_only_booking(cli
         complete(ws, "repeated-confirm")
     capacity = client.get("/auth/demo-reservations").json()[0]
     assert (capacity["reservations"], capacity["guests"]) == (4, 16)
+
+
+HANDS_FREE_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "hands-free"
+HANDS_FREE_SPEECH_CASES = [
+    case for case in json.loads((HANDS_FREE_FIXTURES / "cases.json").read_text(encoding="utf-8"))
+    if case["turns"]
+]
+
+
+@pytest.mark.parametrize("case", HANDS_FREE_SPEECH_CASES, ids=lambda case: case["file"])
+def test_hands_free_fixture_updates_draft_once(client, turn_start, case):
+    path = HANDS_FREE_FIXTURES / case["file"]
+    with wave.open(str(path), "rb") as recording:
+        sample_rate = recording.getframerate()
+        pcm = recording.readframes(recording.getnframes())
+
+    class FixtureTranscriber:
+        name = "Fixture recognizer"
+        calls = 0
+
+        async def transcribe(self, wav):
+            self.calls += 1
+            with wave.open(BytesIO(wav), "rb") as recorded:
+                assert recorded.getframerate() == sample_rate
+                assert recorded.readframes(recorded.getnframes()) == pcm
+            return case["transcript"]
+
+    class FixtureExtractor:
+        calls = []
+
+        async def extract(self, transcript, requested_field=None):
+            self.calls.append(transcript)
+            assert requested_field is None
+            return BookingUpdate(**case["draft"], unclear_fields=[])
+
+    transcriber = FixtureTranscriber()
+    extractor = FixtureExtractor()
+    app.state.transcriber = transcriber
+    app.state.booking_extractor = extractor
+    app.state.synthesizer = None
+
+    turn_id = turn_start["turn_id"]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({**turn_start, "sample_rate": sample_rate, "hands_free": True})
+        assert ws.receive_json() == {"type": "turn_started", "turn_id": turn_id}
+        chunk_bytes = 2 * sample_rate // 50
+        for offset in range(0, len(pcm), chunk_bytes):
+            ws.send_bytes(pcm[offset:offset + chunk_bytes])
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": len(pcm)})
+        assert ws.receive_json()["received_bytes"] == len(pcm)
+        assert ws.receive_bytes().startswith(b"RIFF")
+        assert ws.receive_json()["text"] == case["transcript"]
+        draft = ws.receive_json()
+        assert draft["type"] == "booking_draft"
+        assert draft["turn_id"] == turn_id
+        assert draft["draft"] == case["draft"]
+        assert ws.receive_json()["type"] == "booking_readback"
+        assert ws.receive_json() == {"type": "turn_processed", "turn_id": turn_id}
+
+    assert transcriber.calls == 1
+    assert extractor.calls == [case["transcript"]]

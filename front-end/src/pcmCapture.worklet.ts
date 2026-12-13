@@ -6,6 +6,11 @@ declare class AudioWorkletProcessor {
 declare const sampleRate: number
 declare function registerProcessor(name: string, processor: typeof AudioWorkletProcessor): void
 
+const energyWindowSeconds = 0.01
+const noiseSampleSeconds = 0.12
+const onsetSeconds = 0.035
+const trailingSilenceSeconds = 1
+
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   private turn: { id: string; chunk: DataView; usedBytes: number } | null = null
 
@@ -13,6 +18,11 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private preRoll = new Float32Array(0)
   private preRollOffset = 0
   private preRollLength = 0
+  private energyWindowSize = 0
+  private energy = 0
+  private energySamples = 0
+  private noiseFloor = Infinity
+  private noiseSamples = 0
   private voicedSamples = 0
   private quietSamples = 0
   private turnSamples = 0
@@ -24,6 +34,11 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
       if (data.type === 'listen') {
         this.listenerId = data.listenerId
         this.speech = 'waiting'
+        this.energyWindowSize = data.listenerId === null ? 0 : Math.max(1, Math.round(sampleRate * energyWindowSeconds))
+        this.energy = 0
+        this.energySamples = 0
+        this.noiseFloor = Infinity
+        this.noiseSamples = 0
         this.voicedSamples = 0
         this.quietSamples = 0
         this.turnSamples = 0
@@ -68,19 +83,39 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   }
 
   private detectSpeech(samples: Float32Array, listenerId: number) {
-    let energy = 0
-    for (const sample of samples) energy += sample * sample
-    const rms = Math.sqrt(energy / samples.length)
+    for (const sample of samples) {
+      this.energy += sample * sample
+      this.energySamples++
+      if (this.energySamples === this.energyWindowSize) {
+        const rms = Math.sqrt(this.energy / this.energySamples)
+        this.energy = 0
+        this.energySamples = 0
+        this.updateSpeech(rms, listenerId)
+      }
+    }
+  }
+
+  private updateSpeech(rms: number, listenerId: number) {
+    const windowSize = this.energyWindowSize
     if (this.speech === 'waiting') {
-      this.voicedSamples = rms >= 0.015 ? this.voicedSamples + samples.length : 0
-      if (this.voicedSamples >= sampleRate * 0.035) {
+      // Sample the quietest block just after listening starts. Keep the floor fixed
+      // through the utterance so background audio can count as quiet between words.
+      const calibrating = this.noiseSamples < sampleRate * noiseSampleSeconds
+      if (calibrating) {
+        this.noiseFloor = Math.min(this.noiseFloor, rms)
+        this.noiseSamples += windowSize
+      }
+      const startThreshold = Math.max(calibrating ? 0.065 : 0.015, this.noiseFloor * 2.5)
+      this.voicedSamples = rms >= startThreshold ? this.voicedSamples + windowSize : 0
+      if (this.voicedSamples >= sampleRate * onsetSeconds) {
         this.speech = 'speaking'
         this.port.postMessage({ type: 'speech_started', listenerId } satisfies SpeechMessage)
       }
     } else if (this.speech === 'speaking') {
-      this.turnSamples += samples.length
-      this.quietSamples = rms < 0.010 ? this.quietSamples + samples.length : 0
-      if (this.quietSamples >= sampleRate * 0.8 || this.turnSamples >= sampleRate * 30) {
+      this.turnSamples += windowSize
+      const quietThreshold = Math.max(0.010, this.noiseFloor * 1.6)
+      this.quietSamples = rms < quietThreshold ? this.quietSamples + windowSize : 0
+      if (this.quietSamples >= sampleRate * trailingSilenceSeconds || this.turnSamples >= sampleRate * 30) {
         this.speech = 'ended'
         this.port.postMessage({ type: 'speech_ended', listenerId } satisfies SpeechMessage)
       }
