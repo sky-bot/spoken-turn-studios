@@ -1,0 +1,422 @@
+{
+  "extractor_commit": "3ad2e4599237461b7aeecce748f657ee3974ecf8",
+  "model": "qwen3:4b-instruct",
+  "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+  "ollama_version": "0.40.19",
+  "gpu": "Tesla T4, 15360 MiB, 580.82.07",
+  "cpu_baseline_ms": {
+    "wall_ms": [
+      3559.14,
+      4119.0509
+    ],
+    "eval_ms": [
+      2849.61,
+      null
+    ],
+    "prompt_eval_ms": [
+      345.19,
+      null
+    ],
+    "load_ms": [
+      17.18,
+      null
+    ]
+  },
+  "samples": [
+    {
+      "case": "full request",
+      "first_request": true,
+      "wall_ms": 4293.237558,
+      "total_ms": 4290.162737,
+      "load_ms": 3218.584551,
+      "prompt_eval_ms": 308.305,
+      "eval_ms": 754.813,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 0,
+      "eval_count": 43,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "missing details",
+      "first_request": false,
+      "wall_ms": 563.520529,
+      "total_ms": 558.216099,
+      "load_ms": 5.065764,
+      "prompt_eval_ms": 24.116,
+      "eval_ms": 514.604,
+      "prompt_eval_count": 345,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 30,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": []
+    },
+    {
+      "case": "one-field answer",
+      "first_request": false,
+      "wall_ms": 768.100593,
+      "total_ms": 765.027832,
+      "load_ms": 1.418433,
+      "prompt_eval_ms": 48.546,
+      "eval_ms": 701.724,
+      "prompt_eval_count": 392,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "full request",
+      "first_request": false,
+      "wall_ms": 794.529278,
+      "total_ms": 789.832388,
+      "load_ms": 0.875406,
+      "prompt_eval_ms": 28.415,
+      "eval_ms": 749.084,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 43,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "self-correction",
+      "first_request": false,
+      "wall_ms": 852.492547,
+      "total_ms": 847.309509,
+      "load_ms": 1.279006,
+      "prompt_eval_ms": 26.406,
+      "eval_ms": 808.814,
+      "prompt_eval_count": 354,
+      "prompt_eval_cached_count": 338,
+      "eval_count": 45,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "read-back correction",
+      "first_request": false,
+      "wall_ms": 647.431869,
+      "total_ms": 645.103594,
+      "load_ms": 2.035021,
+      "prompt_eval_ms": 25.03,
+      "eval_ms": 610.096,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "one-field answer",
+      "first_request": false,
+      "wall_ms": 689.167267,
+      "total_ms": 686.070639,
+      "load_ms": 1.149359,
+      "prompt_eval_ms": 48.586,
+      "eval_ms": 627.718,
+      "prompt_eval_count": 392,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "full request",
+      "first_request": false,
+      "wall_ms": 759.299136,
+      "total_ms": 757.001166,
+      "load_ms": 2.739392,
+      "prompt_eval_ms": 27.478,
+      "eval_ms": 718.756,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 43,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "self-correction",
+      "first_request": false,
+      "wall_ms": 815.785044,
+      "total_ms": 813.449493,
+      "load_ms": 1.266025,
+      "prompt_eval_ms": 26.353,
+      "eval_ms": 777.33,
+      "prompt_eval_count": 354,
+      "prompt_eval_cached_count": 338,
+      "eval_count": 45,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "read-back correction",
+      "first_request": false,
+      "wall_ms": 649.859301,
+      "total_ms": 646.792687,
+      "load_ms": 1.068112,
+      "prompt_eval_ms": 25.088,
+      "eval_ms": 612.173,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "missing details",
+      "first_request": false,
+      "wall_ms": 616.476217,
+      "total_ms": 614.183419,
+      "load_ms": 1.56639,
+      "prompt_eval_ms": 24.777,
+      "eval_ms": 579.612,
+      "prompt_eval_count": 345,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 36,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": []
+    },
+    {
+      "case": "full request",
+      "first_request": false,
+      "wall_ms": 761.230134,
+      "total_ms": 758.809113,
+      "load_ms": 1.190067,
+      "prompt_eval_ms": 26.596,
+      "eval_ms": 722.679,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 43,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "self-correction",
+      "first_request": false,
+      "wall_ms": 814.961764,
+      "total_ms": 812.720604,
+      "load_ms": 1.929823,
+      "prompt_eval_ms": 25.392,
+      "eval_ms": 777.25,
+      "prompt_eval_count": 354,
+      "prompt_eval_cached_count": 338,
+      "eval_count": 45,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "read-back correction",
+      "first_request": false,
+      "wall_ms": 658.278445,
+      "total_ms": 655.603439,
+      "load_ms": 0.987732,
+      "prompt_eval_ms": 25.964,
+      "eval_ms": 619.593,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "missing details",
+      "first_request": false,
+      "wall_ms": 618.86955,
+      "total_ms": 616.847902,
+      "load_ms": 3.150691,
+      "prompt_eval_ms": 25.17,
+      "eval_ms": 580.366,
+      "prompt_eval_count": 345,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 36,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": []
+    },
+    {
+      "case": "one-field answer",
+      "first_request": false,
+      "wall_ms": 699.111311,
+      "total_ms": 695.791306,
+      "load_ms": 3.29093,
+      "prompt_eval_ms": 49.098,
+      "eval_ms": 632.796,
+      "prompt_eval_count": 392,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "self-correction",
+      "first_request": false,
+      "wall_ms": 824.558278,
+      "total_ms": 821.634672,
+      "load_ms": 1.768035,
+      "prompt_eval_ms": 33.104,
+      "eval_ms": 779.207,
+      "prompt_eval_count": 354,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 45,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "read-back correction",
+      "first_request": false,
+      "wall_ms": 654.50074,
+      "total_ms": 651.563901,
+      "load_ms": 1.64783,
+      "prompt_eval_ms": 25.156,
+      "eval_ms": 616.094,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "missing details",
+      "first_request": false,
+      "wall_ms": 630.901961,
+      "total_ms": 628.214472,
+      "load_ms": 1.031116,
+      "prompt_eval_ms": 25.831,
+      "eval_ms": 591.677,
+      "prompt_eval_count": 345,
+      "prompt_eval_cached_count": 332,
+      "eval_count": 36,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": []
+    },
+    {
+      "case": "one-field answer",
+      "first_request": false,
+      "wall_ms": 768.338514,
+      "total_ms": 764.087292,
+      "load_ms": 2.187817,
+      "prompt_eval_ms": 50.353,
+      "eval_ms": 700.214,
+      "prompt_eval_count": 392,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 37,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": []
+    },
+    {
+      "case": "full request",
+      "first_request": false,
+      "wall_ms": 812.145187,
+      "total_ms": 808.331993,
+      "load_ms": 1.46393,
+      "prompt_eval_ms": 28.831,
+      "eval_ms": 768.206,
+      "prompt_eval_count": 348,
+      "prompt_eval_cached_count": 326,
+      "eval_count": 43,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": []
+    }
+  ],
+  "ollama_ps": "NAME                 ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              \nqwen3:4b-instruct    0edcdef34593    3.2 GB    100% GPU     4096       llamacpp    4 minutes from now",
+  "warm_summary_ms": {
+    "wall_ms": {
+      "median": 729.2052235,
+      "p95": 824.558278
+    },
+    "eval_ms": {
+      "median": 666.5050000000001,
+      "p95": 779.207
+    },
+    "prompt_eval_ms": {
+      "median": 26.3795,
+      "p95": 49.098
+    },
+    "load_ms": {
+      "median": 1.5151599999999998,
+      "p95": 3.29093
+    }
+  }
+}
