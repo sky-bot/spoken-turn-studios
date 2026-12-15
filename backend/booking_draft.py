@@ -150,6 +150,69 @@ class OllamaBookingExtractor:
             raise BookingExtractionError("Ollama did not return a valid booking draft") from None
 
 
+OPENAI_MODELS = frozenset({"gpt-6-luna", "gpt-5.4-mini", "gpt-6.1-terra"})
+
+# Keep the provider schema simple; BookingUpdate applies the stricter app validation.
+OPENAI_BOOKING_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "date": {"type": ["string", "null"]},
+        "time": {"type": ["string", "null"]},
+        "party_size": {"type": ["integer", "null"]},
+        "guest_name": {"type": ["string", "null"]},
+        "unclear_fields": {"type": "array", "items": {"type": "string", "enum": ["date", "time", "party_size", "guest_name"]}},
+    },
+    "required": ["date", "time", "party_size", "guest_name", "unclear_fields"],
+    "additionalProperties": False,
+}
+
+
+def configured_openai_key() -> str:
+    config = dotenv_values(Path(__file__).with_name(".env"), interpolate=False)
+    return (os.getenv("OPENAI_API_KEY") or config.get("OPENAI_API_KEY") or "").strip()
+
+
+class OpenAIBookingExtractor:
+    def __init__(self, client: httpx2.AsyncClient, api_key: str, model: str) -> None:
+        if model not in OPENAI_MODELS:
+            raise ValueError("Unsupported booking model")
+        self._client = client
+        self._api_key = api_key
+        self._model = model
+
+    async def extract(self, transcript: str, requested_field: RequestedFields | None = None) -> BookingUpdate:
+        prompt = SYSTEM_PROMPT
+        if requested_field is not None:
+            fields = (requested_field,) if isinstance(requested_field, str) else requested_field
+            prompt += (
+                f"\nThe receptionist just asked for these missing booking details: {', '.join(fields)}. "
+                "The caller may answer some or all of these without repeating field labels. "
+                "Match each answer to its meaning and leave any unanswered field unchanged. "
+                "Apply the same validation rules and keep other explicitly supplied details."
+            )
+        try:
+            response = await self._client.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json={
+                    "model": self._model,
+                    "messages": [
+                        {"role": "system", "content": prompt},
+                        {"role": "user", "content": transcript},
+                    ],
+                    "reasoning_effort": "none",
+                    "response_format": {"type": "json_schema", "json_schema": {
+                        "name": "booking_update", "strict": True, "schema": OPENAI_BOOKING_SCHEMA,
+                    }},
+                },
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+            return BookingUpdate.model_validate_json(content)
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError, IndexError):
+            raise BookingExtractionError("OpenAI did not return a valid booking draft") from None
+
+
 @asynccontextmanager
 async def configured_booking_extractor() -> AsyncIterator[BookingExtractor]:
     config = dotenv_values(Path(__file__).with_name(".env"), interpolate=False)

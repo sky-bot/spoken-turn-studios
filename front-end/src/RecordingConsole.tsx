@@ -15,7 +15,8 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   accountStatus?: ReactNode
 }) {
   const [callEnded, setCallEnded] = useState(false)
-  const connection = useBackendConnection(authorized && !callEnded)
+  const [bookingModel, setBookingModel] = useState("local")
+  const connection = useBackendConnection(authorized && !callEnded, bookingModel)
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
   const { state, transcript, timing } = recording
@@ -173,6 +174,24 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               )}
             </div>
           </header>
+          <fieldset className="model-choices" disabled={micActive || busy || agentBusy || recovering}>
+            <legend>Booking model</legend>
+            <p className="hint">Choose a model before starting a call. Prices are USD per 1M input / output tokens.</p>
+            {[
+              { id: 'local', name: 'Local LLM', price: 'Runs on this machine' },
+              { id: 'gpt-6-luna', name: 'GPT-6 Luna', price: '$0.10 / $0.50' },
+              { id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', price: '$0.75 / $4.50' },
+              { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', price: '$1.00 / $5.00' },
+            ].map((choice) => (
+              <label className="model-choice" key={choice.id}>
+                <input type="radio" name="booking-model" value={choice.id} checked={bookingModel === choice.id}
+                  onChange={() => { connection.startFreshCall(); recording.reset(); setBookingModel(choice.id) }} />
+                <span><strong>{choice.name}</strong><small>{choice.price}</small></span>
+              </label>
+            ))}
+            <p className="hint">Model charges apply to booking detail extraction. <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">Current pricing</a></p>
+          </fieldset>
+          {connection.modelError && <p className="booking-draft hint" role="alert">{connection.modelError}</p>}
           {needsReconnect && (
             <p className="booking-draft hint" role="alert">Connection interrupted. Reconnect to recover your booking.</p>
           )}
