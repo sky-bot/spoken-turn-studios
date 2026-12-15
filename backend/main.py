@@ -315,6 +315,10 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                 async with send_lock:
                     if response["type"] == "turn_started":
                         readback_at_start = booking.confirmation.pending
+                        if (response.get("interrupted_readback") and readback_at_start is not None
+                                and call.last_response is not None
+                                and call.last_response.get("type") == "booking_readback"):
+                            booking.confirmation.pending = None
                         requested_field_at_start = booking.requested_field
                         latest_turn_id = response["turn_id"]
                         if speech_task is not None:

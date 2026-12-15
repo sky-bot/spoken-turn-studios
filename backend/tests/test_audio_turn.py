@@ -601,6 +601,58 @@ def test_reconnect_discards_partial_audio_and_retains_draft(client, scripted_boo
         assert "for 4 guests" in ws.receive_json()["text"]
 
 
+def test_interrupted_readback_requires_new_confirmation(client, turn_start):
+    class Transcriber:
+        name = "Test recognizer"
+        texts = iter(("Today at 7 PM for six under Priya.", "Yes.", "Actually four.", "Yes."))
+
+        async def transcribe(self, wav):
+            return next(self.texts)
+
+    class Extractor:
+        async def extract(self, transcript, requested_field=None):
+            if transcript.startswith("Today"):
+                return BookingUpdate(date="Today", time="7 PM", party_size=6, guest_name="Priya", unclear_fields=[])
+            assert transcript == "Actually four."
+            return BookingUpdate(date=None, time=None, party_size=4, guest_name=None, unclear_fields=[])
+
+    app.state.transcriber = Transcriber()
+    app.state.booking_extractor = Extractor()
+    app.state.synthesizer = None
+
+    def complete(ws, turn_id, interrupted=False):
+        ws.send_json({**turn_start, "turn_id": turn_id, **({"interrupted_readback": True} if interrupted else {})})
+        started = ws.receive_json()
+        assert started["type"] == "turn_started"
+        ws.send_bytes(bytes(2))
+        ws.send_json({"type": "turn_end", "turn_id": turn_id, "pcm_bytes": 2})
+        assert ws.receive_json()["type"] == "turn_ended"
+        assert ws.receive_bytes().startswith(b"RIFF")
+        assert ws.receive_json()["type"] == "transcript"
+
+    with client.websocket_connect("/ws") as ws:
+        complete(ws, "details")
+        assert ws.receive_json()["draft"]["party_size"] == 6
+        assert ws.receive_json()["type"] == "booking_readback"
+
+        complete(ws, "interrupted-yes", interrupted=True)
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert all(day["reservations"] == 5 for day in client.get("/auth/demo-reservations").json())
+
+        complete(ws, "correction")
+        corrected = ws.receive_json()
+        assert corrected["draft"]["party_size"] == 4
+        assert corrected["draft"]["guest_name"] == "Priya"
+        readback = ws.receive_json()
+        assert readback["type"] == "booking_readback"
+        assert "for 4 guests" in readback["text"]
+
+        complete(ws, "current-yes")
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["status"] == "confirmed"
+        assert ws.receive_json()["status"] == "booked"
+
+
 def test_reset_recovers_original_day_after_alternative(client, scripted_booking):
     path, turn = scripted_booking
     today = app.state.reservations.today()

@@ -76,7 +76,7 @@ export function useMicrophone() {
     setError('')
     setStatus('requesting')
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       if (stopped) {
         release()
         return
