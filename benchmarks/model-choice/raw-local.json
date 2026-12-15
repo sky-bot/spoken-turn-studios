@@ -1,0 +1,178 @@
+{
+  "recorded_at_utc": "2026-12-15T16:40:02.296858+00:00",
+  "machine": "Windows-11-10.0.26100-SP0",
+  "ollama_models": {
+    "qwen3.5:4b": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+    "qwen3:1.7b": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7"
+  },
+  "ollama_version": "0.40.19",
+  "repeats_per_case": 1,
+  "models": [
+    "local:qwen3.5:4b",
+    "local:qwen3:1.7b"
+  ],
+  "samples": [
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 12005.3772,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 12013.6306,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 12012.8941,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 9768.879,
+      "provider_ms": 9667.0031,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 12022.3083,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 8411.0366,
+      "provider_ms": 8361.2071,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 12011.422,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 12023.9469,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 12020.1783,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 12062.4398,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3.5:4b",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 12023.4833,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    },
+    {
+      "model": "local:qwen3:1.7b",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 12017.4945,
+      "provider_ms": null,
+      "http_status": null,
+      "matches_expected": false,
+      "draft": null,
+      "unclear_fields": null,
+      "error": "BookingExtractionError"
+    }
+  ],
+  "summary": {
+    "local:qwen3.5:4b": {
+      "samples": 5,
+      "successful_requests": 0,
+      "matching_drafts": 0,
+      "median_ms": null,
+      "p95_ms": null
+    },
+    "local:qwen3:1.7b": {
+      "samples": 5,
+      "successful_requests": 2,
+      "matching_drafts": 2,
+      "median_ms": 9089.9578,
+      "p95_ms": 9768.879
+    }
+  }
+}
