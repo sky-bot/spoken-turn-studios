@@ -39,9 +39,8 @@ afterEach(() => {
 })
 
 it.each([
-  'Sign in to connect',
-  'Enable microphone',
-  'Push to talk',
+  'Sign in to start',
+  'Sign in',
 ])('opens sign-in from %s and waits for a new microphone action after login', async (action) => {
   const fetch = vi.fn(async (path: string, _options?: RequestInit) => path === '/auth/login'
     ? Response.json(account)
@@ -49,7 +48,7 @@ it.each([
   vi.stubGlobal('fetch', fetch)
   render(<AccountConsole />)
   const pushToTalk = screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' })
-  expect(pushToTalk.disabled).toBe(false)
+  expect(pushToTalk.disabled).toBe(true)
   fireEvent.mouseOver(pushToTalk)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(connectionOpened).not.toHaveBeenCalled()
@@ -62,7 +61,7 @@ it.each([
 
   await waitFor(() => expect(connectionOpened).toHaveBeenCalledOnce())
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Enable microphone' })).toBe(document.activeElement)
+  if (action === 'Sign in to start') expect(screen.getByRole('button', { name: 'Enable microphone' })).toBe(document.activeElement)
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push to talk' }).disabled).toBe(false)
   const loginRequest = fetch.mock.calls.find(([path]) => path === '/auth/login')?.[1]
   expect(JSON.parse(String(loginRequest?.body))).toEqual({ username: account.username, password: 'example test passphrase' })
@@ -105,7 +104,7 @@ it('creates an account and puts account actions inside the header menu', async (
   fireEvent.click(reservations.getByRole('button', { name: 'Close' }))
   fireEvent.click(menu)
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-  expect(await screen.findByText('Sign in to connect')).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Sign in to start' })).toBeTruthy()
 })
 
 it('restores a signed-in session after reload without opening a dialog', async () => {

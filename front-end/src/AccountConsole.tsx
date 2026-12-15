@@ -92,7 +92,7 @@ export function AccountConsole() {
             <li><button type="button" onClick={() => { void signOut() }}>Sign out</button></li>
           </ul>
         </>
-      ) : <button type="button" onClick={() => setIntent('account')}>Sign in</button>}
+      ) : <button type="button" className="header-sign-in" onClick={() => setIntent('account')}>Sign in</button>}
     </div>
   )
 
