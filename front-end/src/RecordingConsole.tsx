@@ -15,7 +15,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   accountStatus?: ReactNode
 }) {
   const [callEnded, setCallEnded] = useState(false)
-  const [bookingModel, setBookingModel] = useState("local")
+  const [bookingModel, setBookingModel] = useState("gpt-5.4-mini")
   const connection = useBackendConnection(authorized && !callEnded, bookingModel)
   const microphone = useMicrophone()
   const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
@@ -166,31 +166,45 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             <div className="connection-controls">
               {authorized ? (
                 <p className="connection" data-status={callEnded ? 'Call ended' : connection.status} role="status">{callEnded ? 'Call ended' : recovering ? connection.status === 'Connected' ? 'Recovering your booking confirmation…' : 'Reconnecting…' : connection.status}</p>
-              ) : (
-                <button type="button" onClick={onAuthRequired}>Sign in to connect</button>
-              )}
+              ) : null}
               {authorized && disconnected && !callEnded && (
                 <button type="button" onClick={() => { recording.clearDraft(); connection.reconnect() }}>Reconnect</button>
               )}
             </div>
           </header>
-          <fieldset className="model-choices" disabled={micActive || busy || agentBusy || recovering}>
-            <legend>Booking model</legend>
-            <p className="hint">Choose a model before starting a call. Prices are USD per 1M input / output tokens.</p>
-            {[
-              { id: 'local', name: 'Local LLM', price: 'Runs on this machine' },
-              { id: 'gpt-6-luna', name: 'GPT-6 Luna', price: '$0.10 / $0.50' },
-              { id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', price: '$0.75 / $4.50' },
-              { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', price: '$1.00 / $5.00' },
-            ].map((choice) => (
-              <label className="model-choice" key={choice.id}>
-                <input type="radio" name="booking-model" value={choice.id} checked={bookingModel === choice.id}
-                  onChange={() => { connection.startFreshCall(); recording.reset(); setBookingModel(choice.id) }} />
-                <span><strong>{choice.name}</strong><small>{choice.price}</small></span>
-              </label>
-            ))}
-            <p className="hint">Model charges apply to booking detail extraction. <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">Current pricing</a></p>
-          </fieldset>
+          {!authorized && (
+            <div className="sign-in-banner">
+              <div><strong>Ready to make a reservation?</strong><p>Sign in to use the microphone and booking agent.</p></div>
+              <button type="button" onClick={onAuthRequired}>Sign in to start</button>
+            </div>
+          )}
+          <div className="model-choices">
+            <div className="model-picker">
+              <div className="model-copy">
+                <label id="booking-model-heading" htmlFor="booking-model">Booking model</label>
+                <p className="model-helper">Choose how reservation details are extracted.</p>
+              </div>
+              <select id="booking-model" className="model-select" disabled={micActive || busy || agentBusy || recovering}
+              value={bookingModel} onChange={(event) => {
+                connection.startFreshCall()
+                recording.reset()
+                setBookingModel(event.target.value)
+              }}>
+              <option value="local">Local LLM</option>
+              <option value="gpt-6-luna">GPT-6 Luna</option>
+              <option value="gpt-5.4-mini">GPT-5.4 mini</option>
+              <option value="gpt-6.1-terra">GPT-6.1 Terra</option>
+            </select>
+            </div>
+            <p className="model-summary">
+              {bookingModel === 'local' ? <><strong>Free</strong> Runs on this machine.</>
+                : <><strong>{bookingModel === 'gpt-5.4-mini' ? 'Recommended' : 'Selected model'}</strong>
+                    {bookingModel === 'gpt-6-luna' ? ' $0.10 input · $0.50 output'
+                      : bookingModel === 'gpt-5.4-mini' ? ' $0.75 input · $4.50 output'
+                        : ' $1.00 input · $5.00 output'} per 1M tokens.</>}
+            </p>
+            <p className="model-pricing-note">Model charges apply to booking detail extraction. <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">Current pricing</a></p>
+          </div>
           {connection.modelError && <p className="booking-draft hint" role="alert">{connection.modelError}</p>}
           {needsReconnect && (
             <p className="booking-draft hint" role="alert">Connection interrupted. Reconnect to recover your booking.</p>
@@ -218,12 +232,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               </div>
             )}
             <label className="recording-state" htmlFor="input-level">Microphone level</label>
-            <meter id="input-level" min={0} max={100} value={microphone.level} />
+            <p className="microphone-status" aria-live="polite">{microphone.status === 'error' ? 'Permission denied' : micActive ? handsFree ? 'Microphone on' : 'Listening…' : 'Microphone off'}</p>
+            <meter id="input-level" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100}
+              aria-valuenow={microphone.level} min={0} max={100} value={microphone.level} data-active={micActive} />
             <button
               id="enable-microphone"
               className="primary-control"
               type="button"
-              disabled={microphone.status === 'requesting'}
+              disabled={!authorized || microphone.status === 'requesting'}
+              aria-describedby={!authorized ? 'signed-out-controls-help' : undefined}
               onClick={() => {
                 if (!authorized) onAuthRequired()
                 else if (micActive) {
@@ -242,11 +259,11 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
             {microphone.error && <p className="microphone-error" role="alert">{microphone.error}</p>}
           </div>
           <div className="recording-footer">
+            {!authorized && <span id="signed-out-controls-help" className="visually-hidden">Sign in to use this.</span>}
             <div>
               <p className="hint" id="push-to-talk-help">
-                {handsFree
+                {!authorized ? null : handsFree
                   ? 'Speak when you see Listening. Pause to send your turn. Hands-free stays on between turns.'
-                  : !authorized ? 'Sign in to use Push to talk.'
                   : !micActive ? 'Select Push to talk to enable the microphone.'
                     : 'Hold the button or focus it and hold Space. Release to finish.'}
               </p>
@@ -262,18 +279,20 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
               <button
                 className="hands-free-toggle"
                 type="button"
-                aria-pressed={handsFree}
+                role="switch"
+                aria-checked={handsFree}
+                aria-describedby={!authorized ? 'signed-out-controls-help' : undefined}
                 disabled={!authorized || !micActive || recovering || bookingComplete || (!handsFree && (!canRecord || busy))}
                 onClick={() => {
                   if (handsFree) recording.cancelHandsFree()
                   setHandsFree(!handsFree)
                 }}
-              >Hands-free <span aria-hidden="true">{handsFree ? 'On' : 'Off'}</span></button>
+              ><span className="hands-free-icon" aria-hidden="true">◉</span><span>Hands-free</span><span className="switch-track" aria-hidden="true"><i /></span></button>
               {!handsFree && <button
                 className="push-to-talk"
                 type="button"
-                aria-describedby="push-to-talk-help"
-                disabled={recovering || microphone.status === 'requesting' || (micActive && !canRecord)}
+                aria-describedby={!authorized ? 'signed-out-controls-help' : 'push-to-talk-help'}
+                disabled={!authorized || recovering || microphone.status === 'requesting' || (micActive && !canRecord)}
                 onClick={prepareToTalk}
                 onPointerDown={(event) => {
                   if (canRecord && event.button === 0 && event.isPrimary !== false && startRecording()) {
@@ -297,8 +316,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                   if (event.key === ' ') recording.stop()
                 }}
                 onBlur={recording.stop}
-              >Push to talk</button>}
-              <RecordingPlayback wav={recording.wav} busy={busy || (handsFree && agentBusy && !userPlayback)}
+              ><span className="action-mic-icon" aria-hidden="true">●</span>Push to talk</button>}
+              <RecordingPlayback wav={recording.wav} busy={busy || (handsFree && agentBusy && !userPlayback)} disabled={!authorized}
+                descriptionId={!authorized ? 'signed-out-controls-help' : undefined}
                 onPlayingChange={setUserPlayback} />
             </div>
           </div>

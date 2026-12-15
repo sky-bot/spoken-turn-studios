@@ -76,6 +76,15 @@ afterEach(() => {
 })
 
 describe('Recording console', () => {
+  it('defaults to GPT-5.4 mini and switches models through the dropdown', () => {
+    render(<RecordingConsole />)
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Booking model' })
+    expect(picker.value).toBe('gpt-5.4-mini')
+    expect(new URL(FakeSocket.instances[0].url).searchParams.get('model')).toBe('gpt-5.4-mini')
+    fireEvent.change(picker, { target: { value: 'local' } })
+    expect(picker.value).toBe('local')
+    expect(new URL(FakeSocket.instances.at(-1)!.url).searchParams.get('model')).toBe('local')
+  })
   it('uses the configured WebSocket endpoint when provided', () => {
     vi.stubEnv('VITE_BACKEND_WS_URL', 'wss://example.test/ws')
     render(<RecordingConsole />)
@@ -489,7 +498,7 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
   const socket = FakeSocket.instances[0]
   socket.readyState = FakeSocket.OPEN
   act(() => socket.dispatchEvent(new Event('open')))
-  const toggle = screen.getByRole('button', { name: 'Hands-free' })
+  const toggle = screen.getByRole('switch', { name: 'Hands-free' })
   expect((toggle as HTMLButtonElement).disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
   await screen.findByRole('button', { name: 'Disable microphone' })
@@ -497,7 +506,7 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
   fireEvent.click(toggle)
   expect(screen.getByText('Listening…')).toBeTruthy()
   expect(screen.getByText('Hands-free is on')).toBeTruthy()
-  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
   const listen = port.postMessage.mock.lastCall![0]
   if (listen.type !== 'listen' || listen.listenerId === null) throw new Error('Expected listening command')
   const { listenerId } = listen
@@ -535,7 +544,7 @@ it.each([true, false])('submits hands-free once and resumes only after the reply
   }
   expect(await screen.findByText('Listening…')).toBeTruthy()
   expect(screen.getByText('Hands-free is on')).toBeTruthy()
-  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
   emit({ type: 'speech_started', listenerId })
   expect(frames()).toHaveLength(2)
 
@@ -561,7 +570,7 @@ it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved out
   const oldCallId = new URL(socket.url).searchParams.get('call_id')
   fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
   await screen.findByRole('button', { name: 'Disable microphone' })
-  const toggle = screen.getByRole('button', { name: 'Hands-free' }) as HTMLButtonElement
+  const toggle = screen.getByRole('switch', { name: 'Hands-free' }) as HTMLButtonElement
   if (mode === 'hands-free') {
     fireEvent.click(toggle)
     expect(screen.getByText('Hands-free is on')).toBeTruthy()
@@ -592,7 +601,7 @@ it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved out
   expect(screen.getByText('Call ended')).toBeTruthy()
   expect(screen.getByText('reservation-1')).toBeTruthy()
   expect(screen.queryByText('Hands-free is on')).toBeNull()
-  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
   expect(speak).not.toHaveBeenCalled()
 
   fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))

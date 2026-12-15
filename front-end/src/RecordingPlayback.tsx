@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
-export function RecordingPlayback({ wav, busy, onPlayingChange }: {
+export function RecordingPlayback({ wav, busy, disabled = false, descriptionId, onPlayingChange }: {
   wav: Blob | null
   busy: boolean
+  disabled?: boolean
+  descriptionId?: string
   onPlayingChange?: (playing: boolean) => void
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -51,7 +53,8 @@ export function RecordingPlayback({ wav, busy, onPlayingChange }: {
 
   return (
     <>
-      <button type="button" disabled={!wav || busy} onClick={play}>Play recording</button>
+      <button className="play-recording" type="button" disabled={disabled || !wav || busy}
+        aria-describedby={descriptionId} onClick={play}><span aria-hidden="true" className="play-icon">▶</span>Play recording</button>
       {error && <p className="microphone-error" role="alert">{error}</p>}
     </>
   )
