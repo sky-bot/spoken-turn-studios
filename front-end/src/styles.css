@@ -363,7 +363,7 @@ h1 { font-size: clamp(2.15rem, 4vw, 3rem); line-height: 1.1; }
 .sign-in-banner strong { color: #193c62; }
 .sign-in-banner p { margin: .15rem 0 0; color: #42516a; font-size: .875rem; }
 .sign-in-banner button { background: #174a7a; border-color: #174a7a; color: #fff; white-space: nowrap; }
-.model-choices { min-width: 0; margin: 1rem clamp(1rem, 4vw, 1.75rem) 0; padding: 1rem 1.15rem; border: 1px solid #dce7f3; border-radius: .85rem; background: #f8fbff; }
+.model-choices { min-width: 0; margin: 1rem clamp(1rem, 4vw, 1.75rem); padding: 1rem 1.15rem; border: 1px solid #dce7f3; border-radius: .85rem; background: #f8fbff; }
 .model-picker { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; }
 .model-copy label { display: block; color: #20354d; font-size: .95rem; font-weight: 700; }
 .model-helper { margin: .2rem 0 0; color: #586b82; font-size: .82rem; line-height: 1.4; }
