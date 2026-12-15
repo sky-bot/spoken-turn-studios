@@ -17,8 +17,9 @@ type BookingResponse = {
 
 export type BookingTraceEvent = { at: string; event: string; attempt_id: string; reservation_id?: string }
 
-export function useBackendConnection(enabled: boolean) {
+export function useBackendConnection(enabled: boolean, model = "local") {
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
+  const [modelError, setModelError] = useState<string | null>(null)
   const [response, setResponse] = useState<BookingResponse | null>(null)
   const [attempt, setAttempt] = useState(0)
   const currentSocket = useRef<WebSocket | null>(null)
@@ -39,6 +40,7 @@ export function useBackendConnection(enabled: boolean) {
       // StrictMode can replay the first connection effect. Only Reconnect reuses a call ID.
       if (attempt === 0 || !callId.current) callId.current = crypto.randomUUID()
       backendUrl.searchParams.set('call_id', callId.current)
+      backendUrl.searchParams.set('model', model)
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'
     } catch {
@@ -47,7 +49,7 @@ export function useBackendConnection(enabled: boolean) {
     }
     currentSocket.current = socket
 
-    const onOpen = () => setStatus('Connected')
+    const onOpen = () => { setModelError(null); setStatus('Connected') }
     const onError = () => {
       setResponse(null)
       setStatus('Connection failed')
@@ -63,6 +65,11 @@ export function useBackendConnection(enabled: boolean) {
       try {
         reply = JSON.parse(data)
       } catch {
+        return
+      }
+      if (reply?.type === 'model_error' && typeof reply.message === 'string') {
+        setModelError(reply.message)
+        setStatus('Connection failed')
         return
       }
       if (reply?.type === 'booking_session') {
@@ -135,7 +142,7 @@ export function useBackendConnection(enabled: boolean) {
       socket.removeEventListener('message', onMessage)
       if (socket.readyState < WebSocket.CLOSING) socket.close()
     }
-  }, [attempt, enabled])
+  }, [attempt, enabled, model])
 
   function startFreshCall() {
     callId.current = ''
@@ -155,6 +162,7 @@ export function useBackendConnection(enabled: boolean) {
     setRestoredDraft(null)
     setDemo('hidden')
     setRecoveringBooking(bookingInterrupted)
+    setModelError(null)
     setStatus('Connecting')
     setAttempt((current) => current + 1)
   }
@@ -170,6 +178,6 @@ export function useBackendConnection(enabled: boolean) {
     setBookingInterrupted(false)
   }, [])
 
-  return { status, reconnect, startFreshCall, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
+  return { status, modelError, reconnect, startFreshCall, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
     bookingInterrupted, recoveringBooking, finishRecovery }
 }

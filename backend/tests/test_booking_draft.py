@@ -4,7 +4,7 @@ import json
 import httpx2
 import pytest
 
-from booking_draft import BookingDraft, BookingDraftSession, BookingExtractionError, BookingUpdate, OllamaBookingExtractor
+from booking_draft import BookingDraft, BookingDraftSession, BookingExtractionError, BookingUpdate, OllamaBookingExtractor, OpenAIBookingExtractor, OPENAI_BOOKING_SCHEMA
 
 
 @pytest.mark.parametrize(
@@ -68,3 +68,39 @@ def test_version_changes_only_when_the_draft_changes():
     session.apply(correction, "Change the time to eight.")
     assert session.version == 2
     assert session.draft.time is None
+
+
+def test_openai_extracts_with_server_key_and_strict_schema():
+    transcript = "Tomorrow at 7 PM for four under Priya."
+
+    def respond(request):
+        assert str(request.url) == "https://api.openai.com/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer test-server-key"
+        body = json.loads(request.content)
+        assert body["model"] == "gpt-6-luna"
+        assert body["messages"][1]["content"] == transcript
+        assert body["reasoning_effort"] == "none"
+        assert body["response_format"]["json_schema"]["schema"] == OPENAI_BOOKING_SCHEMA
+        content = json.dumps({
+            "date": "Tomorrow", "time": "7 PM", "party_size": 4,
+            "guest_name": "Priya", "unclear_fields": [],
+        })
+        return httpx2.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    async def extract():
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+            return await OpenAIBookingExtractor(client, "test-server-key", "gpt-6-luna").extract(transcript)
+
+    assert asyncio.run(extract()).party_size == 4
+
+
+def test_openai_rejects_invalid_draft():
+    def respond(request):
+        return httpx2.Response(200, json={"choices": [{"message": {"content": '{"party_size": "four"}'}}]})
+
+    async def extract():
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+            return await OpenAIBookingExtractor(client, "test-server-key", "gpt-6-luna").extract("For four")
+
+    with pytest.raises(BookingExtractionError):
+        asyncio.run(extract())

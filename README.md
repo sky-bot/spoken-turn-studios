@@ -66,6 +66,8 @@ To replace the speech recognizer, implement the `Transcriber` interface in `back
 
 With transcription enabled, run Ollama locally and make `qwen3:4b-instruct` available with `ollama pull qwen3:4b-instruct` if needed. FastAPI sends completed transcripts with reservation details to Ollama and handles standalone confirmations directly. You can override `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) and `OLLAMA_MODEL` in the backend environment or `backend/.env`.
 
+The **Booking model** selector also offers GPT-6 Luna, GPT-5.4 mini, and GPT-6.1 Terra for extracting booking details. Set `OPENAI_API_KEY` in the backend environment or ignored `backend/.env`, then restart FastAPI. The key stays on the server; the browser sends only the selected model name. Choose a model before enabling the microphone. Selecting a different model starts a fresh call. The selector shows current per-million-token input/output prices with a link to the provider's pricing page. Audio transcription and speech synthesis use their existing configuration.
+
 The **Booking draft** panel shows the date, time, party size, and guest name. Say “Tomorrow at 7 p.m. for six under Priya,” then “Actually, make that four.” Wait for the updated read-back before saying “Yes.” A successful mock reservation has a reservation ID and an audible outcome.
 
 In DevTools, `booking_draft` follows `transcript` on `/ws` and carries the same `turn_id`, the cumulative draft, and `draft_version`. The version starts at zero and increments when the draft changes. Updates are applied in spoken order even if providers finish out of order. If Ollama is unavailable, the server sends `booking_draft_error` and preserves the existing draft.

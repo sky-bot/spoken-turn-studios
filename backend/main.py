@@ -9,6 +9,7 @@ from uuid import UUID
 from starlette.websockets import WebSocketState
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+import httpx2
 
 from accounts import (
     SESSION_COOKIE, configured_frontend_origin, current_account, origin_allowed, router as accounts_router, token_hash,
@@ -17,6 +18,7 @@ from audio_turn import AudioTurnSession, CompletedTurn
 from booking_confirmation import BookingReadback, confirmation_decision
 from booking_draft import (
     BookingExtractionError, BookingExtractor, RequestedFields, configured_booking_extractor,
+    OpenAIBookingExtractor, OPENAI_MODELS, configured_openai_key,
 )
 from booking_sessions import BookingCalls, configured_demo_disconnect
 from database import configured_sessions
@@ -68,7 +70,7 @@ def health() -> dict[str, str]:
 
 
 @app.websocket("/ws")
-async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
+async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: str = "local") -> None:
     async def signed_in() -> bool:
         return await asyncio.to_thread(current_account, websocket) is not None
 
@@ -76,6 +78,15 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         await websocket.close(code=1008)
         return
     await websocket.accept()
+    if model != "local" and model not in OPENAI_MODELS:
+        await websocket.send_json({"type": "model_error", "message": "Choose a supported booking model."})
+        await websocket.close(code=1008)
+        return
+    api_key = configured_openai_key() if model != "local" else ""
+    if model != "local" and not api_key:
+        await websocket.send_json({"type": "model_error", "message": "This model is unavailable until OPENAI_API_KEY is set on the backend."})
+        await websocket.close(code=1008)
+        return
     session = AudioTurnSession()
     calls: BookingCalls = websocket.app.state.booking_calls
     call, resumed = calls.attach(token_hash(websocket.cookies[SESSION_COOKIE]), call_id, websocket.app.state.reservations)
@@ -84,6 +95,9 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
     demo_disconnect = websocket.app.state.demo_disconnect and call_id is not None
     transcriber: Transcriber | None = websocket.app.state.transcriber
     booking_extractor: BookingExtractor | None = websocket.app.state.booking_extractor
+    openai_client = httpx2.AsyncClient(timeout=30.0) if model != "local" else None
+    if openai_client is not None:
+        booking_extractor = OpenAIBookingExtractor(openai_client, api_key, model)
     synthesizer: SpeechSynthesizer | None = getattr(websocket.app.state, "synthesizer", None)
     send_lock = asyncio.Lock()
     pending: set[asyncio.Task[None]] = set()
@@ -314,3 +328,5 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if openai_client is not None:
+            await openai_client.aclose()

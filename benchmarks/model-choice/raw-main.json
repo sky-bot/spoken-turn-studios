@@ -1,0 +1,705 @@
+{
+  "recorded_at_utc": "2026-12-15T16:42:39.259523+00:00",
+  "machine": "Windows-11-10.0.26100-SP0",
+  "ollama_models": {
+    "qwen3:4b-instruct": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
+  },
+  "ollama_version": "0.40.19",
+  "repeats_per_case": 2,
+  "models": [
+    "local:qwen3:4b-instruct",
+    "gpt-6-luna",
+    "gpt-5.4-mini",
+    "gpt-6.1-terra"
+  ],
+  "samples": [
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 3512.3494,
+      "provider_ms": 3508.2188,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 2267.7892,
+      "provider_ms": 1840.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 1549.207,
+      "provider_ms": 959.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "full request",
+      "warmup": true,
+      "wall_ms": 3172.6827,
+      "provider_ms": 2637.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2427.7115,
+      "provider_ms": 2419.1948,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2181.7821,
+      "provider_ms": 1741.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 1208.0692,
+      "provider_ms": 771.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2582.2324,
+      "provider_ms": 2293.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 3984.4544,
+      "provider_ms": 3978.765,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 7270.499,
+      "provider_ms": 6917.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 1127.8861,
+      "provider_ms": 818.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 3170.4224,
+      "provider_ms": 2501.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 3326.4804,
+      "provider_ms": 3317.8303,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 3839.3772,
+      "provider_ms": 3486.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 966.6791,
+      "provider_ms": 624.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 2612.5422,
+      "provider_ms": 2222.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 3176.147,
+      "provider_ms": 3165.5098,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 3273.1989,
+      "provider_ms": 2900.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 1018.8866,
+      "provider_ms": 700.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 2621.7445,
+      "provider_ms": 2277.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 2892.7595,
+      "provider_ms": 2887.1554,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 3957.9988,
+      "provider_ms": 3575.0,
+      "http_status": 200,
+      "matches_expected": false,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 884.8736,
+      "provider_ms": 572.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 2807.3463,
+      "provider_ms": 2252.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2269.0243,
+      "provider_ms": 2259.7826,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2170.4055,
+      "provider_ms": 1782.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 1125.4311,
+      "provider_ms": 777.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "missing details",
+      "warmup": false,
+      "wall_ms": 2225.576,
+      "provider_ms": 1934.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {},
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 3601.0612,
+      "provider_ms": 3592.5351,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 4919.3003,
+      "provider_ms": 4513.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 886.9053,
+      "provider_ms": 597.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "one-field answer",
+      "warmup": false,
+      "wall_ms": 2553.5365,
+      "provider_ms": 2066.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 4
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 3342.0174,
+      "provider_ms": 3323.6947,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 1481.8892,
+      "provider_ms": 1149.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 941.8833,
+      "provider_ms": 580.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "full request",
+      "warmup": false,
+      "wall_ms": 3070.1987,
+      "provider_ms": 2684.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 3160.3067,
+      "provider_ms": 3148.3134,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 1465.7567,
+      "provider_ms": 1184.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 1096.829,
+      "provider_ms": 786.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "self-correction",
+      "warmup": false,
+      "wall_ms": 2532.946,
+      "provider_ms": 2234.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "date": "Tomorrow",
+        "time": "7 PM",
+        "party_size": 4,
+        "guest_name": "Priya"
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "local:qwen3:4b-instruct",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 2830.3001,
+      "provider_ms": 2822.0853,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6-luna",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 1281.0725,
+      "provider_ms": 974.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-5.4-mini",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 1134.703,
+      "provider_ms": 624.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "case": "read-back correction",
+      "warmup": false,
+      "wall_ms": 4605.5394,
+      "provider_ms": 4205.0,
+      "http_status": 200,
+      "matches_expected": true,
+      "draft": {
+        "party_size": 6
+      },
+      "unclear_fields": [],
+      "error": null
+    }
+  ],
+  "summary": {
+    "local:qwen3:4b-instruct": {
+      "samples": 10,
+      "successful_requests": 10,
+      "matching_drafts": 10,
+      "median_ms": 3168.22685,
+      "p95_ms": 3984.4544
+    },
+    "gpt-6-luna": {
+      "samples": 10,
+      "successful_requests": 10,
+      "matching_drafts": 9,
+      "median_ms": 2727.4905,
+      "p95_ms": 7270.499
+    },
+    "gpt-5.4-mini": {
+      "samples": 10,
+      "successful_requests": 10,
+      "matching_drafts": 10,
+      "median_ms": 1057.8578,
+      "p95_ms": 1208.0692
+    },
+    "gpt-6.1-terra": {
+      "samples": 10,
+      "successful_requests": 10,
+      "matching_drafts": 10,
+      "median_ms": 2617.14335,
+      "p95_ms": 4605.5394
+    }
+  }
+}

@@ -350,3 +350,12 @@ button:focus-visible { outline: 2px solid #496385; outline-offset: 3px; }
 .demo-capacity { width: 100%; margin-top: 1rem; border-collapse: collapse; text-align: left; }
 .demo-capacity caption { text-align: left; font-weight: 600; }
 .demo-capacity th, .demo-capacity td { border-bottom: 1px solid #e4ebf4; padding: .35rem .25rem; }
+
+.model-choices { display: flex; flex-wrap: wrap; gap: .6rem; margin: 0; padding: 1rem clamp(1rem, 4vw, 1.75rem); border: 0; border-top: 1px solid #e4ebf4; }
+.model-choices legend { float: left; width: 100%; font-weight: 600; }
+.model-choices > .hint { width: 100%; margin: 0; }
+.model-choice { display: flex; align-items: center; gap: .55rem; padding: .55rem .75rem; border: 1px solid #dce5f0; border-radius: .65rem; cursor: pointer; }
+.model-choice:has(input:checked) { border-color: #496385; background: #e9f0fb; }
+.model-choice span { display: grid; gap: .15rem; }
+.model-choice small { color: #4e6079; }
+.model-choices:disabled .model-choice { cursor: not-allowed; opacity: .65; }
