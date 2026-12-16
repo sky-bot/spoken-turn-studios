@@ -1,5 +1,6 @@
 from collections import deque
 from datetime import UTC, date, datetime
+from time import perf_counter
 
 from booking_confirmation import BookingConfirmation, BookingReadback, ConfirmationDecision
 from booking_dates import resolve_booking_date, spoken_date
@@ -30,6 +31,7 @@ class BookingConversation:
         self.requested_field: RequestedFields | None = None
         self.last_attempt: str | None = None
         self.last_reservation: Reservation | None = None
+        self.last_booking_write_ms: float | None = None
         self.trace: deque[dict] = deque(maxlen=40)
 
     def record(self, event: str, **details) -> None:
@@ -66,6 +68,7 @@ class BookingConversation:
         update: BookingUpdate | None,
         readback_at_start: BookingReadback | None,
     ) -> list[dict]:
+        self.last_booking_write_ms = None
         awaiting_current_confirmation = (
             readback_at_start is not None and readback_at_start is self.confirmation.pending
             and readback_at_start.version == self.draft.version
@@ -193,11 +196,14 @@ class BookingConversation:
         self.record("draft_confirmed", draft_version=readback.version, date=readback.request.date.isoformat(),
                     party_size=readback.request.party_size)
         self.record("booking_attempt")
+        write_started = perf_counter()
         try:
             reservation = self.reservations.book(readback.attempt_id, readback.request)
         except (ReservationServiceError, TimeoutError):
             self.record("outcome_unknown")
             raise
+        finally:
+            self.last_booking_write_ms = (perf_counter() - write_started) * 1000
         if not isinstance(reservation, Reservation):
             self.record("booking_rejected", status=reservation.status)
             return self._handle_unavailable(turn_id, readback.request.date, reservation)

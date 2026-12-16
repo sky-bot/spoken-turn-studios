@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { playbackTimestamp } from './bookingLatency'
 
 export function useReadbackAutoplay(
   audioContext: RefObject<AudioContext | null>,
   base64: string | undefined,
   turnId: string | undefined,
+  measureLatency = false,
 ) {
   const [playing, setPlaying] = useState(false)
   const [settledTurnId, setSettledTurnId] = useState<string>()
+  const [playback, setPlayback] = useState<{ turnId: string; onsetAt: number; clock: 'output' | 'estimated' }>()
   const settled = useRef<string | undefined>(undefined)
   const cancel = useRef<(() => void) | null>(null)
 
@@ -55,7 +58,11 @@ export function useReadbackAutoplay(
           setPlaying(false)
           markSettled(turnId)
         }
+        const contextStart = context.currentTime
         source.start()
+        if (measureLatency && turnId) {
+          setPlayback({ turnId, ...playbackTimestamp(context, contextStart, performance.now()) })
+        }
         setPlaying(true)
       } catch {
         source?.disconnect()
@@ -69,10 +76,11 @@ export function useReadbackAutoplay(
       stop()
       cancel.current = null
     }
-  }, [audioContext, base64, turnId])
+  }, [audioContext, base64, turnId, measureLatency])
 
   return {
     playing,
+    playback,
     settledTurnId,
     stop: () => {
       if (!cancel.current) return

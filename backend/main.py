@@ -88,6 +88,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         await websocket.close(code=1008)
         return
     session = AudioTurnSession()
+    measure_latency = websocket.query_params.get("latency_timing") == "1"
     calls: BookingCalls = websocket.app.state.booking_calls
     call, resumed = calls.attach(token_hash(websocket.cookies[SESSION_COOKIE]), call_id, websocket.app.state.reservations)
     generation = call.generation
@@ -117,12 +118,16 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     async def send_booking_audio(
         provider: SpeechSynthesizer, event_type: str, turn_id: str, version: int, text: str
     ) -> None:
+        synthesis_started = time.perf_counter()
         try:
             async with asyncio.timeout(10):
                 audio = await provider.synthesize_mp3(text)
             result = {"type": f"{event_type}_audio", "mp3_base64": base64.b64encode(audio).decode("ascii")}
         except (SynthesisError, TimeoutError):
             result = {"type": f"{event_type}_audio_error"}
+
+        if measure_latency:
+            result["synthesis_ms"] = (time.perf_counter() - synthesis_started) * 1000
 
         async with send_lock:
             if latest_turn_id == turn_id and await can_send():
@@ -131,10 +136,17 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                 except WebSocketDisconnect:
                     return
 
-    async def send_booking_response(event: dict) -> None:
+    async def send_booking_response(event: dict, extraction_ms: float | None = None,
+                                    reservation_write_ms: float | None = None) -> None:
         nonlocal speech_task
         audio_pending = synthesizer is not None and latest_turn_id == event["turn_id"]
-        await websocket.send_json({**event, "audio_pending": audio_pending})
+        metrics = {}
+        if measure_latency:
+            if extraction_ms is not None:
+                metrics["extraction_ms"] = extraction_ms
+            if reservation_write_ms is not None:
+                metrics["reservation_write_ms"] = reservation_write_ms
+        await websocket.send_json({**event, "audio_pending": audio_pending, **metrics})
         if audio_pending:
             speech_task = asyncio.create_task(send_booking_audio(
                 synthesizer, event["type"], event["turn_id"], event["draft_version"], event["text"],
@@ -157,12 +169,15 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
 
         decision = confirmation_decision(transcript)
         update = None
+        extraction_ms = None
         if decision is None:
+            extraction_started = time.perf_counter()
             try:
                 async with asyncio.timeout(30):
                     update = await extractor.extract(transcript, turn_requested_field)
             except (BookingExtractionError, TimeoutError):
                 pass
+            extraction_ms = (time.perf_counter() - extraction_started) * 1000
 
         # Provider requests can overlap. Draft changes follow the order of completed turns.
         if previous_turn is not None:
@@ -175,6 +190,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                 call.last_response = None
                 booking.requested_field = None
             events = booking.respond(turn_id, transcript, decision, update, turn_readback)
+            reservation_write_ms = booking.last_booking_write_ms
             response = next((event for event in events if "text" in event), None)
             if call.drop_next_booking or turn_readback is not None:
                 logger.info(
@@ -201,7 +217,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                 if "text" not in event:
                     await websocket.send_json(event)
             if response:
-                await send_booking_response(response)
+                await send_booking_response(response, extraction_ms, reservation_write_ms)
             await send_trace()
 
     async def send_transcript(
