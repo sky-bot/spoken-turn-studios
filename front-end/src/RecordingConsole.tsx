@@ -75,10 +75,12 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     recording.processing, responsePlaying])
   const canRecord = authorized && micActive && !callEnded && connection.status === 'Connected' &&
     !finishing && !recovering && !bookingComplete
-  const listening = handsFree && canRecord && !agentBusy
+  const readbackBargeIn = response?.kind === 'booking_readback' &&
+    (autoplay.playing || manualReadback || browserVoice)
+  const listening = handsFree && canRecord && (!agentBusy || readbackBargeIn)
   const handleSpeech = useEffectEvent((message: SpeechMessage) => {
     if (!listening) return
-    if (message.type === 'speech_started') recording.start(true)
+    if (message.type === 'speech_started') startRecording(true)
     else recording.stop()
   })
 
@@ -123,13 +125,14 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     }
   }, [])
 
-  function startRecording() {
+  function startRecording(handsFreeTurn = false) {
+    const interruptedReadback = response?.kind === 'booking_readback' && responsePlaying
     autoplay.stop()
     readbackPlayer.current?.pause()
     window.speechSynthesis?.cancel()
     setBrowserVoice(false)
     setInterruptedReadbackId(response?.turnId)
-    return recording.start()
+    return recording.start(handsFreeTurn, interruptedReadback)
   }
 
   function enableMicrophone() {
@@ -374,7 +377,9 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                   </>
                 )}
                 <p className="hint">
-                  {response.kind === 'booking_readback' && 'Say “Yes” or “No” in a separate recording.'}
+                  {response.kind === 'booking_readback' && (handsFree
+                    ? 'Speak to correct a detail during the read-back, or answer after it finishes.'
+                    : 'Say “Yes” or “No” in a separate recording.')}
                   {response.status === 'confirmed' && 'Booking draft confirmed.'}
                   {response.status === 'declined' && 'Booking draft declined. Say what needs to change.'}
                 </p>

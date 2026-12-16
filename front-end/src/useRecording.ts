@@ -185,7 +185,7 @@ export function useRecording(
     socket.addEventListener('error', finish)
   }
 
-  function start(handsFree = false) {
+  function start(handsFree = false, interruptedReadback = false) {
     const connection = socketRef.current
     const capture = captureRef.current
     if (active.current || !capture || connection?.readyState !== WebSocket.OPEN) return false
@@ -330,6 +330,7 @@ export function useRecording(
     if (!send(JSON.stringify({
       type: 'turn_start', turn_id: turnId, sample_rate: sampleRate, channels: 1, format: 'pcm_s16le',
       ...(handsFree && { hands_free: true }),
+      ...(interruptedReadback && { interrupted_readback: true }),
     }))) return false
 
     port.postMessage({

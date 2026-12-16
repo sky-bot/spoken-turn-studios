@@ -16,6 +16,7 @@ class TurnStart(BaseModel):
     channels: Annotated[int, Field(strict=True, ge=1, le=1)]
     format: Literal["pcm_s16le"]
     hands_free: bool = False
+    interrupted_readback: bool = False
 
 
 class TurnCancel(BaseModel):
@@ -79,7 +80,7 @@ class AudioTurnSession:
             }
 
         self._active_turn = turn
-        return {"type": "turn_started", "turn_id": turn.turn_id}
+        return {"type": "turn_started", "turn_id": turn.turn_id, **({"interrupted_readback": True} if turn.interrupted_readback else {})}
 
     def _cancel(self, payload: object) -> dict[str, str | int]:
         try:
