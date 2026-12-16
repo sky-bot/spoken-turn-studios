@@ -932,3 +932,25 @@ def test_hands_free_fixture_updates_draft_once(client, turn_start, case):
 
     assert transcriber.calls == 1
     assert extractor.calls == [case["transcript"]]
+
+
+def test_latency_timing_reports_used_stages_and_reservation_write(client, scripted_booking):
+    _, turn = scripted_booking
+    app.state.transcriber.texts = iter(("Today at 7 PM for six under Priya.", "Yes."))
+    with client.websocket_connect("/ws?latency_timing=1") as ws:
+        turn(ws, "details")
+        assert ws.receive_json()["type"] == "booking_draft"
+        readback = ws.receive_json()
+        assert readback["type"] == "booking_readback"
+        assert readback["extraction_ms"] >= 0
+        assert "reservation_write_ms" not in readback
+        assert ws.receive_json()["synthesis_ms"] >= 0
+
+        turn(ws, "confirm")
+        assert ws.receive_json()["type"] == "booking_draft"
+        assert ws.receive_json()["type"] == "booking_confirmation"
+        outcome = ws.receive_json()
+        assert outcome["status"] == "booked"
+        assert "extraction_ms" not in outcome
+        assert outcome["reservation_write_ms"] >= 0
+        assert ws.receive_json()["synthesis_ms"] >= 0

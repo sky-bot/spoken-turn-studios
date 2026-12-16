@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { saveLatencySample } from './bookingLatency'
 import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
@@ -16,9 +17,10 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
 }) {
   const [callEnded, setCallEnded] = useState(false)
   const [bookingModel, setBookingModel] = useState("gpt-5.4-mini")
-  const connection = useBackendConnection(authorized && !callEnded, bookingModel)
+  const measureLatency = new URLSearchParams(window.location.search).get('latency') === '1'
+  const connection = useBackendConnection(authorized && !callEnded, bookingModel, measureLatency)
   const microphone = useMicrophone()
-  const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active')
+  const recording = useRecording(connection.socket, microphone.capture, microphone.status === 'active', measureLatency)
   const { state, transcript, timing } = recording
   const [handsFree, setHandsFree] = useState(false)
   const [manualReadback, setManualReadback] = useState(false)
@@ -47,7 +49,32 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     !busy && microphone.status === 'active' && (response?.restored || interruptedReadbackId !== response?.turnId)
       ? responseAudio : undefined,
     response?.turnId,
+    measureLatency,
   )
+  const { playback } = autoplay
+  useEffect(() => {
+    const sample = timing?.benchmark
+    if (!timing || !sample || sample.lastVoiceAt === undefined || !playback || !response ||
+      playback.turnId !== sample.turnId || response.turnId !== sample.turnId || response.audioReceivedAt === undefined) return
+
+    const scenario = response.reservationId ? 'confirmation'
+      : response.kind === 'booking_question' ? 'follow-up'
+        : response.kind === 'booking_readback' && window.sessionStorage.getItem('booking-latency-scenario') === 'correction'
+          ? 'correction' : undefined
+    if (!scenario) return
+
+    saveLatencySample({
+      turnId: sample.turnId, mode: sample.mode, model: bookingModel,
+      firstAfterRefresh: sample.firstAfterRefresh, scenario, clock: playback.clock,
+      endOfTurnMs: timing.releasedAt - sample.lastVoiceAt,
+      transcriptionMs: timing.transcriptionRequestMs,
+      extractionMs: response.extractionMs,
+      reservationWriteMs: response.reservationWriteMs,
+      synthesisMs: response.synthesisMs,
+      browserPlaybackMs: playback.onsetAt - response.audioReceivedAt,
+      lastWordToPlaybackMs: playback.onsetAt - sample.lastVoiceAt,
+    })
+  }, [playback, response, timing, bookingModel])
   const responsePlaying = autoplay.playing || manualReadback || browserVoice || userPlayback
   const responsePending = response?.audio?.phase === 'ready'
     ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId

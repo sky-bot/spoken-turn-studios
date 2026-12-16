@@ -12,12 +12,20 @@ type BookingResponse = {
   reservationId?: string
   restored?: boolean
   audioPending?: boolean
+  extractionMs?: number
+  reservationWriteMs?: number
+  synthesisMs?: number
+  audioReceivedAt?: number
   audio?: { phase: 'ready'; base64: string } | { phase: 'error' }
 }
 
 export type BookingTraceEvent = { at: string; event: string; attempt_id: string; reservation_id?: string }
 
-export function useBackendConnection(enabled: boolean, model = "local") {
+function duration(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+export function useBackendConnection(enabled: boolean, model = "local", measureLatency = false) {
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
   const [modelError, setModelError] = useState<string | null>(null)
   const [response, setResponse] = useState<BookingResponse | null>(null)
@@ -41,6 +49,7 @@ export function useBackendConnection(enabled: boolean, model = "local") {
       if (attempt === 0 || !callId.current) callId.current = crypto.randomUUID()
       backendUrl.searchParams.set('call_id', callId.current)
       backendUrl.searchParams.set('model', model)
+      if (measureLatency) backendUrl.searchParams.set('latency_timing', '1')
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'
     } catch {
@@ -98,6 +107,8 @@ export function useBackendConnection(enabled: boolean, model = "local") {
       const version = reply?.draft_version
       if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) return
       const { type, turn_id: turnId, text, status, mp3_base64: base64 } = reply
+      const extractionMs = duration(reply.extraction_ms)
+      const reservationWriteMs = duration(reply.reservation_write_ms)
       const audioPending = typeof reply.audio_pending === 'boolean' ? reply.audio_pending : undefined
       if (type === 'booking_draft') {
         setRestoredDraft(reply.restored ? readBookingDraft(reply.draft) : null)
@@ -107,15 +118,18 @@ export function useBackendConnection(enabled: boolean, model = "local") {
         if (typeof turnId !== 'string') return
         const reservationId = status === 'booked' ? reply.reservation_id : undefined
         if (status === 'booked' && (typeof reservationId !== 'string' || !reservationId)) return
-        setResponse({ version, turnId, text, kind: type, reservationId, audioPending, restored: reply.restored === true })
+        setResponse({ version, turnId, text, kind: type, reservationId, audioPending,
+          extractionMs, reservationWriteMs, restored: reply.restored === true })
       } else if (type === 'booking_confirmation' && (status === 'confirmed' || status === 'declined')) {
         if (typeof turnId !== 'string') return
         const message = typeof text === 'string' && text.trim() ? text : ''
         setResponse((current) => (reply.restored && status === 'declined') ||
           (current?.version === version && current.kind === 'booking_readback')
-          ? { version, turnId, text: message, kind: type, status, audioPending }
+          ? { version, turnId, text: message, kind: type, status, audioPending, extractionMs, reservationWriteMs }
           : current)
       } else if (typeof type === 'string' && (type.endsWith('_audio') || type.endsWith('_audio_error'))) {
+        const audioReceivedAt = measureLatency ? performance.now() : undefined
+        const synthesisMs = duration(reply.synthesis_ms)
         setResponse((current) => {
           if (!current || current.version !== version || current.turnId !== turnId) return current
           if (type === `${current.kind}_audio_error`) return { ...current, audio: { phase: 'error' } }
@@ -123,7 +137,7 @@ export function useBackendConnection(enabled: boolean, model = "local") {
             const audio = typeof base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(base64)
               ? { phase: 'ready' as const, base64 }
               : { phase: 'error' as const }
-            return { ...current, audio }
+            return { ...current, audio, synthesisMs, audioReceivedAt }
           }
           return current
         })
@@ -142,7 +156,7 @@ export function useBackendConnection(enabled: boolean, model = "local") {
       socket.removeEventListener('message', onMessage)
       if (socket.readyState < WebSocket.CLOSING) socket.close()
     }
-  }, [attempt, enabled, model])
+  }, [attempt, enabled, model, measureLatency])
 
   function startFreshCall() {
     callId.current = ''
