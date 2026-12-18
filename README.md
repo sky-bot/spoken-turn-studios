@@ -2,7 +2,13 @@
 
 A voice-first platform for building, testing, and tracing real-time AI agents.
 
-[Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
+## Reviewer demo
+
+[Watch the hands-free booking video](docs/hands-free-booking-demo.mp4) · [Inspect its call trace](docs/hands-free-booking-trace.json) · [Run the one-command recovery replay](#replay-the-dropped-booking) · [Read the response-time baseline](benchmarks/booking-latency/pilot-report.md)
+
+The browser recording uses a virtual microphone with prerecorded speech, live transcription and speech synthesis, and the mock restaurant inventory. It shows a natural pause within one turn, a spoken correction during read-back, and recovery after a simulated disconnect following the booking. The recovered reservation ID matches the committed ID in the trace. Inventory changes once, from five bookings and 20 guests available to four bookings and 14 guests available.
+
+[Watch the earlier dropped-booking demo](docs/booking-recovery-demo.mp4) · [Inspect its trace](docs/booking-recovery-trace.json)
 
 ## Run locally
 
