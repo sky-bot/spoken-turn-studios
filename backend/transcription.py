@@ -1,12 +1,14 @@
 import asyncio
 import logging
 import os
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 
 import httpx2
+from websockets.asyncio.client import connect
 from dotenv import dotenv_values
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,9 @@ class DeepgramTranscriber:
     def __init__(self, client: httpx2.AsyncClient, api_key: str) -> None:
         self._client = client
         self._api_key = api_key
+
+    def start_stream(self, sample_rate: int) -> "DeepgramLiveTurn":
+        return DeepgramLiveTurn(self._api_key, sample_rate)
 
     async def transcribe(self, wav: bytes) -> str:
         response = await self._request(wav)
@@ -71,6 +76,63 @@ class DeepgramTranscriber:
             if attempt == 1:
                 await asyncio.sleep(0.25)
         raise TranscriptionError("Deepgram transcription failed after retrying")
+
+
+class DeepgramLiveTurn:
+    """Feed PCM while the browser is speaking, then collect final segments."""
+
+    def __init__(self, api_key: str, sample_rate: int) -> None:
+        self._api_key = api_key
+        self._sample_rate = sample_rate
+        self._chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self._task = asyncio.create_task(self._run())
+
+    def feed(self, pcm: bytes) -> None:
+        if pcm:
+            self._chunks.put_nowait(pcm)
+
+    async def finish(self) -> str:
+        self._chunks.put_nowait(None)
+        try:
+            async with asyncio.timeout(8):
+                return await self._task
+        except Exception as exc:
+            raise TranscriptionError("Live transcription failed") from exc
+
+    def cancel(self) -> None:
+        self._task.cancel()
+
+    async def _run(self) -> str:
+        url = ("wss://api.deepgram.com/v1/listen?model=nova-3&language=en"
+               f"&smart_format=true&encoding=linear16&sample_rate={self._sample_rate}"
+               "&channels=1&interim_results=true&endpointing=false")
+        finals: list[str] = []
+        interim = ""
+        async with connect(url, additional_headers={"Authorization": f"Token {self._api_key}"}) as socket:
+            async def send_audio() -> None:
+                while (chunk := await self._chunks.get()) is not None:
+                    await socket.send(chunk)
+                await socket.send(json.dumps({"type": "CloseStream"}))
+
+            sender = asyncio.create_task(send_audio())
+            try:
+                async for raw in socket:
+                    if not isinstance(raw, str):
+                        continue
+                    message = json.loads(raw)
+                    if message.get("type") != "Results":
+                        continue
+                    text = message.get("channel", {}).get("alternatives", [{}])[0].get("transcript", "").strip()
+                    if message.get("is_final"):
+                        if text:
+                            finals.append(text)
+                        interim = ""
+                    else:
+                        interim = text
+                await sender
+            finally:
+                sender.cancel()
+        return " ".join([*finals, *([interim] if interim else [])]).strip()
 
 
 @asynccontextmanager

@@ -1,5 +1,7 @@
 # Booking response-time measurement
 
+The [streaming comparison](../benchmarks/streaming-voice/README.md) measures the current GPT-5.4 mini path against the previous completed-file path.
+
 The [pilot report](../benchmarks/booking-latency/pilot-report.md) and [raw samples](../benchmarks/booking-latency/pilot-samples.json) are the 30 successful turns collected on 13 December 2026. They used headless Edge on Windows, a virtual microphone feeding the real AudioWorklet, Deepgram Nova-3 transcription, local Ollama qwen3:4b-instruct extraction, and Deepgram Aura-2 synthesis. The pilot predates the current GPT-5.4 mini default and read-back interruption. Treat it as a historical baseline, not a measurement of the current default model. Two hands-free correction attempts timed out and were excluded; the report records them.
 
 ## Collect a new run
@@ -22,6 +24,6 @@ The script reports median, nearest-rank p95, and stage sample count by model, in
 
 ## Timing definitions and limits
 
-The browser estimates the last voiced sample by scanning 10 ms PCM windows backward from the returned WAV's end. It aligns that sample with the microphone stop time. End-of-turn is the interval from that estimated last word to hands-free detection or push-to-talk release. The Deepgram transcription request, booking extraction request, reservation write, and full speech synthesis use server monotonic durations. The browser playback stage starts when the MP3 reaches the WebSocket handler.
+The browser estimates the last voiced sample by scanning 10 ms PCM windows backward from the returned WAV's end. It aligns that sample with the microphone stop time. End-of-turn is the interval from that estimated last word to hands-free detection or push-to-talk release. The Deepgram transcription wait after turn end, booking extraction, reservation write, first speech chunk, and full synthesis use server monotonic durations. The browser playback stage starts when the first audio chunk arrives, or when the complete MP3 arrives for a provider without streaming.
 
-For autoplay, the browser maps `AudioBufferSourceNode.start()` to the output clock with `AudioContext.getOutputTimestamp()`. If the output clock is unavailable, it adds the browser's reported audio latency to the playback request timestamp and labels the sample `estimated`. This is an estimate of browser playback onset. It does not measure sound at the speaker or leading silence encoded in the response. The pilot uses full MP3 synthesis; the current implementation also delivers a complete MP3 before playback.
+For autoplay, the browser maps `AudioBufferSourceNode.start()` to the output clock with `AudioContext.getOutputTimestamp()`. If the output clock is unavailable, it adds the browser's reported audio latency to the playback request timestamp and labels the sample `estimated`. This is an estimate of browser playback onset. It does not measure sound at the speaker or leading silence encoded in the response. The historical pilot waits for a complete MP3. The current Deepgram path plays 24 kHz PCM chunks as they arrive and retains a complete WAV for replay.

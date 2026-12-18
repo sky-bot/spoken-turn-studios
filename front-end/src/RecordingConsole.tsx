@@ -4,6 +4,7 @@ import { BookingDraftPanel } from './BookingDraftPanel'
 import { useBackendConnection } from './useBackendConnection'
 import { useMicrophone } from './useMicrophone'
 import { useReadbackAutoplay } from './useReadbackAutoplay'
+import { useStreamedSpeech } from './useStreamedSpeech'
 import { useRecording } from './useRecording'
 import { RecordingPlayback } from './RecordingPlayback'
 import { TurnTimings } from './TurnTimings'
@@ -46,15 +47,19 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
         : response?.kind === 'booking_retry' ? 'Agent response' : 'Booking confirmation'
   const autoplay = useReadbackAutoplay(
     microphone.audioContext,
-    !busy && microphone.status === 'active' && (response?.restored || interruptedReadbackId !== response?.turnId)
+    !response?.streamedAudio && !busy && microphone.status === 'active' && (response?.restored || interruptedReadbackId !== response?.turnId)
       ? responseAudio : undefined,
     response?.turnId,
     measureLatency,
   )
-  const { playback } = autoplay
+  const streamed = useStreamedSpeech(microphone.audioContext, response?.turnId, response?.audioChunks,
+    response?.audio !== undefined, !busy && microphone.status === 'active' &&
+    (response?.restored || interruptedReadbackId !== response?.turnId), measureLatency)
+  const playback = streamed.playback ?? autoplay.playback
   useEffect(() => {
     const sample = timing?.benchmark
     if (!timing || !sample || sample.lastVoiceAt === undefined || !playback || !response ||
+      response.audio?.phase !== 'ready' ||
       playback.turnId !== sample.turnId || response.turnId !== sample.turnId || response.audioReceivedAt === undefined) return
 
     const scenario = response.reservationId ? 'confirmation'
@@ -71,13 +76,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
       extractionMs: response.extractionMs,
       reservationWriteMs: response.reservationWriteMs,
       synthesisMs: response.synthesisMs,
+      firstAudioMs: response.firstAudioMs,
       browserPlaybackMs: playback.onsetAt - response.audioReceivedAt,
       lastWordToPlaybackMs: playback.onsetAt - sample.lastVoiceAt,
     })
   }, [playback, response, timing, bookingModel])
-  const responsePlaying = autoplay.playing || manualReadback || browserVoice || userPlayback
+  const responsePlaying = autoplay.playing || streamed.playing || manualReadback || browserVoice || userPlayback
   const responsePending = response?.audio?.phase === 'ready'
-    ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId
+    ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId &&
+      streamed.settledTurnId !== response.turnId
     : response?.audioPending && !response.audio && interruptedReadbackId !== response.turnId
   const agentBusy = recording.processing || responsePending || responsePlaying
   function endCall() {
@@ -103,7 +110,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const canRecord = authorized && micActive && !callEnded && connection.status === 'Connected' &&
     !finishing && !recovering && !bookingComplete
   const readbackBargeIn = response?.kind === 'booking_readback' &&
-    (autoplay.playing || manualReadback || browserVoice)
+    (autoplay.playing || streamed.playing || manualReadback || browserVoice)
   const listening = handsFree && canRecord && (!agentBusy || readbackBargeIn)
   const handleSpeech = useEffectEvent((message: SpeechMessage) => {
     if (!listening) return
@@ -132,16 +139,18 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   const recoveredTurnId = response?.restored && response.reservationId ? response.turnId : undefined
   useEffect(() => {
     if (!recovering || connection.status !== 'Connected') return
-    if (recoveredTurnId && (!micActive || response?.audioPending === false || response?.audio?.phase === 'error' || autoplay.settledTurnId === recoveredTurnId)) {
+    if (recoveredTurnId && (!micActive || response?.audioPending === false || response?.audio?.phase === 'error' ||
+      autoplay.settledTurnId === recoveredTurnId || streamed.settledTurnId === recoveredTurnId)) {
       finishRecovery()
       return
     }
-    if (autoplay.playing) return
+    if (autoplay.playing || streamed.playing) return
     // Speech generation has a server deadline; allow a small margin for delivery and decoding.
     const deadline = window.setTimeout(finishRecovery, 15_000)
     return () => window.clearTimeout(deadline)
   }, [recovering, connection.status, recoveredTurnId, micActive, response?.audio?.phase,
-    response?.audioPending, autoplay.playing, autoplay.settledTurnId, finishRecovery])
+    response?.audioPending, autoplay.playing, autoplay.settledTurnId, streamed.playing,
+    streamed.settledTurnId, finishRecovery])
 
   const attachReadbackPlayer = useCallback((player: HTMLAudioElement | null) => {
     readbackPlayer.current = player
@@ -155,6 +164,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
   function startRecording(handsFreeTurn = false) {
     const interruptedReadback = response?.kind === 'booking_readback' && responsePlaying
     autoplay.stop()
+    streamed.stop()
     readbackPlayer.current?.pause()
     window.speechSynthesis?.cancel()
     setBrowserVoice(false)
@@ -380,15 +390,15 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
                     key={response.turnId}
                     aria-label={`${responseTitle} audio`}
                     ref={attachReadbackPlayer}
-                    src={`data:audio/mpeg;base64,${responseAudio}`}
-                    controls={!busy && !autoplay.playing && (!handsFree || (!recording.processing && !userPlayback && !browserVoice))}
-                    onPlay={() => { setManualReadback(true); autoplay.stop() }}
+                    src={`data:audio/${response.audio?.phase === 'ready' ? response.audio.format : 'mpeg'};base64,${responseAudio}`}
+                    controls={!busy && !autoplay.playing && !streamed.playing && (!handsFree || (!recording.processing && !userPlayback && !browserVoice))}
+                    onPlay={() => { setManualReadback(true); autoplay.stop(); streamed.stop() }}
                     onPause={() => setManualReadback(false)}
                     onEnded={() => setManualReadback(false)}
                     onError={() => setManualReadback(false)}
                   />
                 )}
-                {autoplay.playing && <p className="hint">Playing response…</p>}
+                {(autoplay.playing || streamed.playing) && <p className="hint">Playing response…</p>}
                 {response.audio?.phase === 'error' && (
                   <>
                     <p className="hint">{responseTitle} audio is unavailable.</p>

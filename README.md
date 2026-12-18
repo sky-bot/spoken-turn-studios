@@ -94,7 +94,7 @@ For the browser version, set `BOOKING_DEMO_DISCONNECT=1` in `backend/.env` and s
 
 Open **Account → Demo inventory → Reset demo reservations** to clear the shared mock bookings for the active window. Confirm the reset to see all dates return to five reservations and 20 guests. Reservations outside that window are preserved. Restarting the backend clears all mock bookings and call sessions.
 
-The [response-time measurement guide](docs/booking-latency.md) includes repeatable clips, the browser timing method, a report script, and the [30-turn pilot baseline](benchmarks/booking-latency/pilot-report.md). The pilot measured the earlier local Ollama configuration; open the current app with `?latency=1` to collect samples for the selected model.
+The [response-time measurement guide](docs/booking-latency.md) includes repeatable clips, the browser timing method, and a report script. The [streaming comparison](benchmarks/streaming-voice/README.md) measures the current GPT-5.4 mini path against completed-file transcription and speech; the [30-turn pilot baseline](benchmarks/booking-latency/pilot-report.md) measured an earlier local Ollama configuration. Open the app with `?latency=1` to collect samples for the selected model.
 
 ## Run tests
 
