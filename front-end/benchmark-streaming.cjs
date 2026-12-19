@@ -18,6 +18,9 @@ async function main() {
             if (typeof data !== 'string') return
             const msg = JSON.parse(data)
           if (msg.speech_connection && window.trace.length) window.trace.at(-1).speech = msg.speech_connection
+          if (msg.type === 'draft_timing' && window.trace.length) {
+            Object.assign(window.trace.at(-1), { hit: msg.hit, speculativeCalls: msg.speculative_calls })
+          }
           if (msg.live_timing_ms) window.trace.push(msg.live_timing_ms)
           })
         }
@@ -43,7 +46,7 @@ async function main() {
     if (!signup.ok()) throw new Error(`signup ${signup.status()} ${await signup.text()}`)
     await page.reload()
     await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
-    await page.goto(`${baseUrl}/?latency=1&adaptive=1`)
+    await page.goto(`${baseUrl}/?latency=1&adaptive=${process.env.ADAPTIVE || 0}&precompute=1`)
     await page.getByRole('button', { name: 'Enable microphone' }).click()
     await page.getByRole('switch', { name: 'Hands-free' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Listening'), undefined, { timeout: 15000 })
