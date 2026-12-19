@@ -1,3 +1,5 @@
+import asyncio
+import time
 import os
 import json
 from collections.abc import AsyncIterator
@@ -60,21 +62,71 @@ class DeepgramSynthesizer:
             raise SynthesisError("Deepgram synthesis request failed") from None
 
     async def stream_pcm(self, text: str) -> AsyncIterator[bytes]:
-        url = "wss://api.deepgram.com/v1/speak?" + urlencode({
-            "model": self._model, "encoding": "linear16", "sample_rate": 24000,
-        })
+        session = self.call_session()
         try:
-            async with connect(url, additional_headers={"Authorization": f"Token {self._api_key}"}) as socket:
+            async for chunk in session.stream_pcm(text):
+                yield chunk
+        finally:
+            await session.close()
+
+    def call_session(self):
+        return SpeechSession(self._model, self._api_key)
+
+
+class SpeechSession:
+    """Only a fully flushed socket may be borrowed by the next reply."""
+
+    def __init__(self, model: str, key: str):
+        self.url = "wss://api.deepgram.com/v1/speak?" + urlencode({
+            "model": model, "encoding": "linear16", "sample_rate": 24000,
+        })
+        self.headers = {"Authorization": f"Token {key}"}
+        self.idle = None
+        self.expiry = None
+        self.timings = {}
+
+    def take(self):
+        if self.expiry:
+            self.expiry.cancel()
+        socket, self.idle = self.idle, None
+        return socket
+
+    async def close(self):
+        socket = self.take()
+        if socket is not None:
+            await socket.close()
+
+    async def stream_pcm(self, text: str) -> AsyncIterator[bytes]:
+        socket = self.take()
+        self.timings = {"reused": socket is not None}
+        emitted = False
+        for attempt in range(2):
+            try:
+                if socket is None:
+                    start = time.perf_counter()
+                    socket = await connect(self.url, additional_headers=self.headers, close_timeout=1)
+                    self.timings["open_ms"] = round((time.perf_counter() - start) * 1000, 1)
                 await socket.send(json.dumps({"type": "Speak", "text": text}))
                 await socket.send(json.dumps({"type": "Flush"}))
                 async for message in socket:
                     if isinstance(message, bytes):
                         if message:
+                            emitted = True
                             yield message
-                    elif json.loads(message).get("type") == "Flushed":
-                        break
-        except Exception as exc:
-            raise SynthesisError("Deepgram streaming synthesis failed") from exc
+                    elif json.loads(message).get("type") == "Flushed" and emitted:
+                        self.idle, socket = socket, None
+                        self.expiry = asyncio.get_running_loop().call_later(
+                            30, lambda: asyncio.create_task(self.close()))
+                        return
+                raise SynthesisError("Missing speech flush")
+            except Exception as exc:
+                if emitted or attempt or not self.timings["reused"]:
+                    raise SynthesisError("Deepgram streaming synthesis failed") from exc
+                self.timings["retry"] = True
+            finally:
+                if socket is not None:
+                    await socket.close()
+                    socket = None
 
 
 @asynccontextmanager

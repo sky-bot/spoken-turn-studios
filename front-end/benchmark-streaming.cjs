@@ -17,7 +17,8 @@ async function main() {
           this.addEventListener('message', ({data}) => {
             if (typeof data !== 'string') return
             const msg = JSON.parse(data)
-            if (msg.live_timing_ms) window.trace.push(msg.live_timing_ms)
+          if (msg.speech_connection && window.trace.length) window.trace.at(-1).speech = msg.speech_connection
+          if (msg.live_timing_ms) window.trace.push(msg.live_timing_ms)
           })
         }
       }
