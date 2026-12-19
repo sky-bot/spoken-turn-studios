@@ -19,6 +19,7 @@ export type TurnTiming = {
   benchmark?: {
     turnId: string
     mode: 'push-to-talk' | 'hands-free'
+    endpointMs?: number
     firstAfterRefresh: boolean
     lastVoiceAt?: number
   }
@@ -208,6 +209,7 @@ export function useRecording(
     const { port, sampleRate } = capture
     const turnId = crypto.randomUUID()
     const startedAt = performance.now()
+    let endpointMs: number | undefined
     const firstAfterRefresh = pageTurns.current === 0
     let releasedAt = startedAt
     let endSentAt = startedAt
@@ -250,7 +252,7 @@ export function useRecording(
         const audioTiming: TurnTiming = {
           ...(measureLatency && {
             benchmark: {
-              turnId, mode: handsFree ? 'hands-free' as const : 'push-to-talk' as const, firstAfterRefresh,
+              turnId, endpointMs, mode: handsFree ? 'hands-free' as const : 'push-to-talk' as const, firstAfterRefresh,
               lastVoiceAt: quietMs === undefined ? undefined : releasedAt - quietMs,
             },
           }),
@@ -271,6 +273,11 @@ export function useRecording(
         return
       }
       const reply = readReply(data)
+      if (handsFree && !endSent && new URLSearchParams(window.location.search).get('adaptive') === '1' &&
+          reply?.type === 'endpoint_hint' && reply.turn_id === turnId) {
+        port.postMessage({ type: 'endpoint', turnId, complete: reply.complete === true, hasWords: reply.has_words === true } satisfies CaptureCommand)
+        return
+      }
       if (reply?.type === 'error' && (reply.turn_id === undefined || reply.turn_id === turnId)) {
         fail(`The server rejected the recording (${reply.code}).`)
       } else if (endSent && reply?.type === 'turn_ended' && reply.turn_id === turnId) {
@@ -310,6 +317,7 @@ export function useRecording(
           pcmBytes += data.bytes.byteLength
         }
       } else if (stopping) {
+        endpointMs = data.endpointMs
         endSentAt = performance.now()
         endSent = send(JSON.stringify({ type: 'turn_end', turn_id: turnId, pcm_bytes: pcmBytes }))
         if (endSent) {

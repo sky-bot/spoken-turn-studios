@@ -25,7 +25,7 @@ from database import configured_sessions
 from demo_inventory import router as inventory_router
 from reservations import configured_reservation_service
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
-from transcription import TRANSCRIPTION_TIMEOUT_SECONDS, DeepgramLiveTurn, Transcriber, TranscriptionError, configured_transcriber
+from transcription import complete_answer, TRANSCRIPTION_TIMEOUT_SECONDS, DeepgramLiveTurn, Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 
 
@@ -109,6 +109,14 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     latest_turn_id: str | None = None
     speech_task: asyncio.Task[None] | None = None
     live_turn: DeepgramLiveTurn | None = None
+
+    def observe_turn(live, turn_id):
+        async def revision(text):
+            async with send_lock:
+                if live_turn is live:
+                    await websocket.send_json({"type": "endpoint_hint", "turn_id": turn_id,
+                                               "complete": complete_answer(text), "has_words": bool(text.strip())})
+        live.on_revision = revision
 
     async def can_send() -> bool:
         return await signed_in() and call.generation == generation
@@ -394,6 +402,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                             booking.confirmation.pending = None
                         requested_field_at_start = booking.requested_field
                         latest_turn_id = response["turn_id"]
+                        if live_turn is not None and json.loads(message["text"]).get("hands_free"):
+                            observe_turn(live_turn, latest_turn_id)
                         if speech_task is not None:
                             speech_task.cancel()
                     elif response["type"] == "turn_cancelled" and live_turn is not None:

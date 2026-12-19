@@ -24,6 +24,10 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private noiseFloor = Infinity
   private noiseSamples = 0
   private voicedSamples = 0
+  private hasWords = false
+  private resumedAt = Infinity
+  private endpointMs = 1000
+  private complete = false
   private quietSamples = 0
   private turnSamples = 0
   private speech: 'waiting' | 'speaking' | 'ended' = 'waiting'
@@ -32,6 +36,10 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     super()
     this.port.onmessage = ({ data }: MessageEvent<CaptureCommand>) => {
       if (data.type === 'listen') {
+        this.complete = false
+        this.hasWords = false
+        this.resumedAt = Infinity
+        this.endpointMs = 1000
         this.listenerId = data.listenerId
         this.speech = 'waiting'
         this.energyWindowSize = data.listenerId === null ? 0 : Math.max(1, Math.round(sampleRate * energyWindowSeconds))
@@ -45,6 +53,11 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         this.preRollOffset = 0
         this.preRollLength = 0
         this.preRoll = new Float32Array(this.listenerId !== null ? Math.round(sampleRate * 0.2) : 0)
+      } else if (data.type === 'endpoint') {
+        if (this.turn?.id === data.turnId) {
+          this.complete = data.complete
+          this.hasWords = !!data.hasWords
+        }
       } else if (data.type === 'start') {
         this.turn = { id: data.turnId, chunk: new DataView(new ArrayBuffer(2 * data.chunkSamples)), usedBytes: 0 }
         if (data.handsFree) {
@@ -56,7 +69,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
       } else if (this.turn?.id === data.turnId) {
         if (data.type === 'stop') {
           this.flush(this.turn)
-          this.port.postMessage({ type: 'stopped', turnId: data.turnId } satisfies CaptureMessage)
+          this.port.postMessage({ type: 'stopped', turnId: data.turnId, ...(this.listenerId !== null && { endpointMs: this.endpointMs }) } satisfies CaptureMessage)
         }
         this.turn = null
       }
@@ -114,8 +127,16 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     } else if (this.speech === 'speaking') {
       this.turnSamples += windowSize
       const quietThreshold = Math.max(0.010, this.noiseFloor * 1.6)
+      if (rms >= quietThreshold && this.quietSamples >= sampleRate * 0.12) {
+        this.complete = false
+        if (this.quietSamples >= sampleRate * 0.6) this.resumedAt = this.turnSamples
+      }
       this.quietSamples = rms < quietThreshold ? this.quietSamples + windowSize : 0
-      if (this.quietSamples >= sampleRate * trailingSilenceSeconds || this.turnSamples >= sampleRate * 30) {
+      // Preserve a long hesitation. After a sustained second clause, allow a
+      // shorter endpoint even when recognition trails the microphone.
+      const resumed = this.hasWords && this.turnSamples - this.quietSamples - this.resumedAt >= sampleRate * 0.6
+      this.endpointMs = this.complete ? 400 : resumed ? 650 : trailingSilenceSeconds * 1000
+      if (this.quietSamples >= sampleRate * this.endpointMs / 1000 || this.turnSamples >= sampleRate * 30) {
         this.speech = 'ended'
         this.port.postMessage({ type: 'speech_ended', listenerId } satisfies SpeechMessage)
       }

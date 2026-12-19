@@ -5,6 +5,7 @@ export type LatencySample = {
   model?: string
   mode: 'push-to-talk' | 'hands-free'
   scenario: LatencyScenario
+  endpointMs?: number
   firstAfterRefresh: boolean
   clock: 'output' | 'estimated'
   endOfTurnMs: number

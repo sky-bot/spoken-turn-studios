@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 import os
 import json
@@ -79,12 +80,21 @@ class DeepgramTranscriber:
         raise TranscriptionError("Deepgram transcription failed after retrying")
 
 
+def complete_answer(text: str) -> bool:
+    # Keep the long pause after a bare time, date or party size.
+    phrase = text.lower().strip(" .!?")
+    return bool(re.fullmatch(r"yes|no|yeah|correct", phrase) or
+                re.search(r"\bunder [a-z'-]+$", phrase) and
+                not phrase.endswith((" under the", " under my", " under a")))
+
+
 class DeepgramLiveTurn:
     """Feed PCM while the browser is speaking, then collect final segments."""
 
     def __init__(self, api_key: str, sample_rate: int) -> None:
         self._api_key = api_key
         self._sample_rate = sample_rate
+        self.on_revision = None
         self.started = time.perf_counter()
         self.timings = {}
         self._chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
@@ -144,6 +154,8 @@ class DeepgramLiveTurn:
                         interim = ""
                     else:
                         interim = text
+                    if self.on_revision and "turn_end" not in self.timings:
+                        await self.on_revision(" ".join([*finals, interim]).strip())
                 self.mark("closed")
                 await sender
             finally:

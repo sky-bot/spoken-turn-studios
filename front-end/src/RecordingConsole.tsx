@@ -70,7 +70,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
 
     saveLatencySample({
       turnId: sample.turnId, mode: sample.mode, model: bookingModel,
-      firstAfterRefresh: sample.firstAfterRefresh, scenario, clock: playback.clock,
+      endpointMs: sample.endpointMs, firstAfterRefresh: sample.firstAfterRefresh, scenario, clock: playback.clock,
       endOfTurnMs: timing.releasedAt - sample.lastVoiceAt,
       transcriptionMs: timing.transcriptionRequestMs,
       extractionMs: response.extractionMs,
