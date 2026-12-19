@@ -46,7 +46,7 @@ async function main() {
     if (!signup.ok()) throw new Error(`signup ${signup.status()} ${await signup.text()}`)
     await page.reload()
     await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
-    await page.goto(`${baseUrl}/?latency=1&adaptive=${process.env.ADAPTIVE || 0}&precompute=${process.env.PRECOMPUTE || 0}`)
+    await page.goto(`${baseUrl}/?latency=1&lead=1&adaptive=${process.env.ADAPTIVE || 0}&precompute=${process.env.PRECOMPUTE || 0}`)
     await page.getByRole('button', { name: 'Enable microphone' }).click()
     await page.getByRole('switch', { name: 'Hands-free' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Listening'), undefined, { timeout: 15000 })

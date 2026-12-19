@@ -111,6 +111,9 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     speech_task: asyncio.Task[None] | None = None
     live_turn: DeepgramLiveTurn | None = None
 
+    lead = None
+    lead_used = False
+
     def observe_turn(live, turn_id):
         if openai_client is not None and websocket.query_params.get("precompute") == "1":
             live.proposal = Provisional(booking_extractor, requested_field_at_start, live.timings)
@@ -207,6 +210,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         turn_requested_field: RequestedFields | None,
         live: DeepgramLiveTurn | None,
     ):
+        nonlocal lead_used
         if not transcript.strip():
             if previous_turn is not None:
                 await previous_turn
@@ -216,6 +220,14 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         update = None
         extraction_ms = None
         if decision is None:
+            if (lead and lead.done() and not lead.cancelled() and not lead_used
+                    and live and complete_answer(transcript) and " under " in transcript.lower()
+                    and lead.result()):
+                async with send_lock:
+                    if latest_turn_id == turn_id and await can_send():
+                        lead_used = True
+                        await websocket.send_json({"type": "booking_lead", "turn_id": turn_id,
+                                                   "pcm_base64": base64.b64encode(lead.result()).decode("ascii")})
             extraction_started = time.perf_counter()
             try:
                 async with asyncio.timeout(30):
@@ -427,6 +439,10 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                             speech_task.cancel()
                         if speech_session is not None:
                             speech_session.preconnect()
+                            if (not lead_used and websocket.query_params.get("lead") == "1"
+                                    and json.loads(message["text"]).get("hands_free")
+                                    and hasattr(synthesizer, "prepare_lead")):
+                                lead = synthesizer.prepare_lead()
                     elif response["type"] == "turn_cancelled" and live_turn is not None:
                         live_turn.cancel()
                         live_turn = None
