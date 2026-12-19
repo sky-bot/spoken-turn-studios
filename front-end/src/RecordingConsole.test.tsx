@@ -47,11 +47,16 @@ function mockMicrophone(sampleRate = 48_000) {
   vi.stubGlobal('AudioContext', class {
     state = 'running'
     sampleRate = sampleRate
+    currentTime = 0
+    destination = {}
     audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) }
     close = close
     resume = vi.fn().mockResolvedValue(undefined)
     decodeAudioData = vi.fn().mockResolvedValue({})
     createBufferSource() { return readbackSource }
+    createBuffer(_channels: number, samples: number, rate: number) {
+      return { duration: samples / rate, getChannelData: () => new Float32Array(samples) }
+    }
     createMediaStreamSource() { return { connect: vi.fn() } }
     createAnalyser() {
       return {
@@ -585,6 +590,32 @@ it('captures a hands-free correction while the read-back is playing', async () =
   emit({ type: 'stopped', turnId: start.turn_id })
   expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'turn_end', turn_id: start.turn_id, pcm_bytes: 2 }))
   expect(screen.queryByText('Playing response…')).toBeNull()
+})
+
+it('stops streamed speech when the caller corrects the read-back', async () => {
+  const { port, readbackSource } = mockMicrophone()
+  render(<RecordingConsole />)
+  const socket = FakeSocket.instances[0]
+  act(() => { socket.readyState = FakeSocket.OPEN; socket.dispatchEvent(new Event('open')) })
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  fireEvent.click(screen.getByRole('switch', { name: 'Hands-free' }))
+  const reply = (event: object) => act(() => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) })))
+  reply({ type: 'booking_readback', turn_id: 'streamed', draft_version: 1,
+    text: 'For six guests. Is that correct?', audio_pending: true })
+  reply({ type: 'booking_readback_audio_chunk', turn_id: 'streamed', draft_version: 1,
+    pcm_base64: 'AAA=', sample_rate: 24000 })
+  await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
+  const listen = port.postMessage.mock.calls.map(([message]) => message).reverse()
+    .find((message) => message.type === 'listen' && message.listenerId !== null)
+  if (!listen || listen.type !== 'listen' || listen.listenerId === null) throw new Error('Expected read-back listener')
+  act(() => port.dispatchEvent(new MessageEvent('message', {
+    data: { type: 'speech_started', listenerId: listen.listenerId },
+  })))
+  expect(readbackSource.stop).toHaveBeenCalledOnce()
+  const start = socket.send.mock.calls.map(([data]) => typeof data === 'string' ? JSON.parse(data) : null)
+    .find((message) => message?.type === 'turn_start')
+  expect(start).toMatchObject({ interrupted_readback: true, hands_free: true })
 })
 
 

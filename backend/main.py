@@ -25,7 +25,7 @@ from database import configured_sessions
 from demo_inventory import router as inventory_router
 from reservations import configured_reservation_service
 from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synthesizer
-from transcription import TRANSCRIPTION_TIMEOUT_SECONDS, Transcriber, TranscriptionError, configured_transcriber
+from transcription import TRANSCRIPTION_TIMEOUT_SECONDS, DeepgramLiveTurn, Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 
 
@@ -107,6 +107,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     requested_field_at_start: RequestedFields | None = None
     latest_turn_id: str | None = None
     speech_task: asyncio.Task[None] | None = None
+    live_turn: DeepgramLiveTurn | None = None
 
     async def can_send() -> bool:
         return await signed_in() and call.generation == generation
@@ -119,15 +120,39 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         provider: SpeechSynthesizer, event_type: str, turn_id: str, version: int, text: str
     ) -> None:
         synthesis_started = time.perf_counter()
+        streamed = False
         try:
             async with asyncio.timeout(10):
-                audio = await provider.synthesize_mp3(text)
-            result = {"type": f"{event_type}_audio", "mp3_base64": base64.b64encode(audio).decode("ascii")}
+                if hasattr(provider, "stream_pcm"):
+                    chunks = []
+                    async for chunk in provider.stream_pcm(text):
+                        chunks.append(chunk)
+                        async with send_lock:
+                            if latest_turn_id != turn_id or not await can_send():
+                                return
+                            await websocket.send_json({
+                                "type": f"{event_type}_audio_chunk", "turn_id": turn_id,
+                                "draft_version": version, "pcm_base64": base64.b64encode(chunk).decode("ascii"),
+                                "sample_rate": 24000,
+                                **({"synthesis_first_chunk_ms": (time.perf_counter() - synthesis_started) * 1000}
+                                   if not streamed and measure_latency else {}),
+                            })
+                        streamed = True
+                    pcm = b"".join(chunks)
+                    if not pcm:
+                        raise SynthesisError("Deepgram returned empty audio")
+                    result = {"type": f"{event_type}_audio", "wav_base64": base64.b64encode(
+                        encode_wav(pcm, 24000)).decode("ascii"), "audio_format": "wav"}
+                else:
+                    audio = await provider.synthesize_mp3(text)
+                    result = {"type": f"{event_type}_audio", "mp3_base64": base64.b64encode(audio).decode("ascii")}
         except (SynthesisError, TimeoutError):
             result = {"type": f"{event_type}_audio_error"}
 
         if measure_latency:
             result["synthesis_ms"] = (time.perf_counter() - synthesis_started) * 1000
+        if streamed:
+            result["streamed"] = True
 
         async with send_lock:
             if latest_turn_id == turn_id and await can_send():
@@ -225,6 +250,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         turn_id: str,
         wav: bytes,
         has_samples: bool,
+        live: DeepgramLiveTurn | None,
         previous_turn: asyncio.Task[None] | None,
         turn_readback: BookingReadback | None,
         turn_requested_field: RequestedFields | None,
@@ -235,7 +261,16 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         result: dict[str, str | float]
         try:
             async with asyncio.timeout(TRANSCRIPTION_TIMEOUT_SECONDS):
-                text = await provider.transcribe(wav) if has_samples else ""
+                if has_samples:
+                    try:
+                        text = await live.finish() if live is not None else await provider.transcribe(wav)
+                        if live is not None and not text:
+                            text = await provider.transcribe(wav)
+                    except TranscriptionError:
+                        text = await provider.transcribe(wav)
+                else:
+                    if live is not None:
+                        live.cancel()
             result = {"type": "transcript", "turn_id": turn_id, "text": text}
         except (TranscriptionError, TimeoutError):
             result = {"type": "transcription_error", "turn_id": turn_id, "code": "transcription_failed"}
@@ -288,6 +323,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             chunk = message.get("bytes")
             if chunk is not None:
                 response = session.receive_pcm(chunk)
+                if response is None and live_turn is not None:
+                    live_turn.feed(chunk)
             else:
                 if not await can_send():
                     async with send_lock:
@@ -302,6 +339,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                 response = session.receive_control(message["text"])
 
             if isinstance(response, CompletedTurn):
+                completed_live, live_turn = live_turn, None
                 encode_started = time.perf_counter()
                 wav = encode_wav(response.pcm, response.sample_rate)
                 wav_encode_ms = (time.perf_counter() - encode_started) * 1000
@@ -317,6 +355,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                     task = asyncio.create_task(
                         send_transcript(
                             transcriber, response.turn_id, wav, bool(response.pcm),
+                            completed_live,
                             previous_draft_turn, readback_at_start, requested_field_at_start, response.hands_free,
                         )
                     )
@@ -325,11 +364,15 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                     pending.add(task)
                     task.add_done_callback(pending.discard)
                 elif response.hands_free:
+                    if completed_live is not None:
+                        completed_live.cancel()
                     async with send_lock:
                         await websocket.send_json({"type": "turn_processed", "turn_id": response.turn_id})
             elif response is not None:
                 async with send_lock:
                     if response["type"] == "turn_started":
+                        if transcriber is not None and hasattr(transcriber, "start_stream"):
+                            live_turn = transcriber.start_stream(json.loads(message["text"])["sample_rate"])
                         readback_at_start = booking.confirmation.pending
                         if (response.get("interrupted_readback") and readback_at_start is not None
                                 and call.last_response is not None
@@ -339,10 +382,15 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                         latest_turn_id = response["turn_id"]
                         if speech_task is not None:
                             speech_task.cancel()
+                    elif response["type"] == "turn_cancelled" and live_turn is not None:
+                        live_turn.cancel()
+                        live_turn = None
                     await websocket.send_json(response)
     except WebSocketDisconnect:
         return
     finally:
+        if live_turn is not None:
+            live_turn.cancel()
         calls.detach(call, generation)
         tasks = tuple(pending)
         for task in tasks:

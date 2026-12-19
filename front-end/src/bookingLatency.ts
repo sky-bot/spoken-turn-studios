@@ -12,6 +12,7 @@ export type LatencySample = {
   extractionMs?: number
   reservationWriteMs?: number
   synthesisMs?: number
+  firstAudioMs?: number
   browserPlaybackMs: number
   lastWordToPlaybackMs: number
 }

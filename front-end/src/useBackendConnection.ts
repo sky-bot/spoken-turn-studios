@@ -15,8 +15,11 @@ type BookingResponse = {
   extractionMs?: number
   reservationWriteMs?: number
   synthesisMs?: number
+  firstAudioMs?: number
   audioReceivedAt?: number
-  audio?: { phase: 'ready'; base64: string } | { phase: 'error' }
+  audioChunks?: string[]
+  streamedAudio?: boolean
+  audio?: { phase: 'ready'; base64: string; format: 'mpeg' | 'wav' } | { phase: 'error' }
 }
 
 export type BookingTraceEvent = { at: string; event: string; attempt_id: string; reservation_id?: string }
@@ -127,6 +130,15 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
           (current?.version === version && current.kind === 'booking_readback')
           ? { version, turnId, text: message, kind: type, status, audioPending, extractionMs, reservationWriteMs }
           : current)
+      } else if (typeof type === 'string' && type.endsWith('_audio_chunk')) {
+        const pcm = reply.pcm_base64
+        if (typeof pcm !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(pcm)) return
+        setResponse((current) => current && current.version === version && current.turnId === turnId &&
+          type === `${current.kind}_audio_chunk`
+          ? { ...current, streamedAudio: true, audioChunks: [...(current.audioChunks ?? []), pcm],
+            firstAudioMs: current.firstAudioMs ?? duration(reply.synthesis_first_chunk_ms),
+            audioReceivedAt: current.audioReceivedAt ?? (measureLatency ? performance.now() : undefined) }
+          : current)
       } else if (typeof type === 'string' && (type.endsWith('_audio') || type.endsWith('_audio_error'))) {
         const audioReceivedAt = measureLatency ? performance.now() : undefined
         const synthesisMs = duration(reply.synthesis_ms)
@@ -134,10 +146,11 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
           if (!current || current.version !== version || current.turnId !== turnId) return current
           if (type === `${current.kind}_audio_error`) return { ...current, audio: { phase: 'error' } }
           if (type === `${current.kind}_audio`) {
-            const audio = typeof base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(base64)
-              ? { phase: 'ready' as const, base64 }
+            const data = reply.audio_format === 'wav' ? reply.wav_base64 : base64
+            const audio = typeof data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(data)
+              ? { phase: 'ready' as const, base64: data, format: reply.audio_format === 'wav' ? 'wav' as const : 'mpeg' as const }
               : { phase: 'error' as const }
-            return { ...current, audio, synthesisMs, audioReceivedAt }
+            return { ...current, audio, synthesisMs, audioReceivedAt: current.audioReceivedAt ?? audioReceivedAt }
           }
           return current
         })
