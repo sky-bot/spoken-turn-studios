@@ -43,7 +43,7 @@ async function main() {
     if (!signup.ok()) throw new Error(`signup ${signup.status()} ${await signup.text()}`)
     await page.reload()
     await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
-    await page.goto(`${baseUrl}/?latency=1`)
+    await page.goto(`${baseUrl}/?latency=1&adaptive=1`)
     await page.getByRole('button', { name: 'Enable microphone' }).click()
     await page.getByRole('switch', { name: 'Hands-free' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Listening'), undefined, { timeout: 15000 })
@@ -57,6 +57,10 @@ async function main() {
       console.log('fixture_seconds', duration)
       await page.waitForFunction(count => (JSON.parse(sessionStorage.getItem('booking-latency-samples') || '[]')).length > count, i, { timeout: 40000 })
       const samples = await page.evaluate(() => sessionStorage.getItem('booking-latency-samples'))
+      if (input === clip) {
+        const body = await page.locator('body').innerText()
+        if (!/for 4 guests, under Priya/i.test(body)) throw new Error('Unexpected read-back')
+      }
       const timing = await page.evaluate(() => window.trace.at(-1))
       if (process.env.BENCHMARK_OUT) fs.appendFileSync(process.env.BENCHMARK_OUT,
         JSON.stringify({ condition: process.env.BENCHMARK_CONDITION, timing, sample: {...JSON.parse(samples)[i], scenario: input === clip ? 'readback' : 'follow-up'} }) + '\n')
