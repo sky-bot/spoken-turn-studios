@@ -262,12 +262,19 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         try:
             async with asyncio.timeout(TRANSCRIPTION_TIMEOUT_SECONDS):
                 if has_samples:
-                    try:
-                        text = await live.finish() if live is not None else await provider.transcribe(wav)
-                        if live is not None and not text:
+                    if live is not None:
+                        try:
+                            text = await live.finish()
+                        except TranscriptionError:
+                            live.mark("live_error")
+                    if not text:
+                        if live is not None:
+                            live.mark("fallback_start")
+                        try:
                             text = await provider.transcribe(wav)
-                    except TranscriptionError:
-                        text = await provider.transcribe(wav)
+                        finally:
+                            if live is not None:
+                                live.mark("fallback_end")
                 else:
                     if live is not None:
                         live.cancel()
@@ -281,6 +288,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         if has_samples:
             result["transcription_request_ms"] = (time.perf_counter() - started) * 1000
             result["transcription_provider"] = provider.name
+            if measure_latency and live is not None:
+                result["live_timing_ms"] = live.timings
 
         try:
             async with send_lock:

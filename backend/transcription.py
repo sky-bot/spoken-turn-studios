@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import os
 import json
 from collections.abc import AsyncIterator
@@ -84,14 +85,20 @@ class DeepgramLiveTurn:
     def __init__(self, api_key: str, sample_rate: int) -> None:
         self._api_key = api_key
         self._sample_rate = sample_rate
+        self.started = time.perf_counter()
+        self.timings = {}
         self._chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
         self._task = asyncio.create_task(self._run())
+
+    def mark(self, event: str) -> None:
+        self.timings[event] = round((time.perf_counter() - self.started) * 1000, 1)
 
     def feed(self, pcm: bytes) -> None:
         if pcm:
             self._chunks.put_nowait(pcm)
 
     async def finish(self) -> str:
+        self.mark("turn_end")
         self._chunks.put_nowait(None)
         try:
             async with asyncio.timeout(8):
@@ -109,10 +116,15 @@ class DeepgramLiveTurn:
         finals: list[str] = []
         interim = ""
         async with connect(url, additional_headers={"Authorization": f"Token {self._api_key}"}) as socket:
+            self.mark("open")
+
             async def send_audio() -> None:
                 while (chunk := await self._chunks.get()) is not None:
                     await socket.send(chunk)
+                    self.mark("last_pcm")
                 await socket.send(json.dumps({"type": "CloseStream"}))
+
+                self.mark("close_sent")
 
             sender = asyncio.create_task(send_audio())
             try:
@@ -120,18 +132,23 @@ class DeepgramLiveTurn:
                     if not isinstance(raw, str):
                         continue
                     message = json.loads(raw)
+                    if message.get("type") == "Metadata":
+                        self.mark("metadata")
                     if message.get("type") != "Results":
                         continue
                     text = message.get("channel", {}).get("alternatives", [{}])[0].get("transcript", "").strip()
                     if message.get("is_final"):
+                        self.mark("last_final")
                         if text:
                             finals.append(text)
                         interim = ""
                     else:
                         interim = text
+                self.mark("closed")
                 await sender
             finally:
                 sender.cancel()
+                await asyncio.gather(sender, return_exceptions=True)
         return " ".join([*finals, *([interim] if interim else [])]).strip()
 
 
