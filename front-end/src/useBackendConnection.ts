@@ -57,6 +57,7 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
       if (new URLSearchParams(window.location.search).get('precompute') === '1') {
         backendUrl.searchParams.set('precompute', '1')
       }
+      if (new URLSearchParams(window.location.search).get('adaptive') === '2') backendUrl.searchParams.set('predict_end', '1')
       if (measureLatency) backendUrl.searchParams.set('latency_timing', '1')
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'

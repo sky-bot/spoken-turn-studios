@@ -102,10 +102,10 @@ const handsFreeCases: { file: string; turns: number }[] = JSON.parse(
 )
 
 const playbackCases = handsFreeCases.flatMap((fixture) =>
-  [16_000, 48_000].map((sampleRate) => ({ ...fixture, sampleRate })),
+  [16_000, 48_000].flatMap(sampleRate => [false, true].map(predictive => ({ ...fixture, sampleRate, predictive }))),
 )
 
-it.each(playbackCases)('detects the expected turns in $file at $sampleRate Hz', async ({ file, turns, sampleRate }) => {
+it.each(playbackCases)('detects the expected turns in $file at $sampleRate Hz predictive=$predictive', async ({ file, turns, sampleRate, predictive }) => {
   vi.resetModules()
   const wav = readFileSync(resolve(fixtureDirectory, file))
   const sourceRate = wav.readUInt32LE(24)
@@ -153,7 +153,11 @@ it.each(playbackCases)('detects the expected turns in $file at $sampleRate Hz', 
   vi.stubGlobal('sampleRate', sampleRate)
   await import('./pcmCapture.worklet')
   const processor = new (register.mock.calls[0][1])()
-  command({ type: 'listen', listenerId: 1 })
+  command({ type: 'listen', listenerId: 1, predictive })
+  // Simulate the browser starting playback after a silent calibration.
+  if (predictive) {
+    for (let i = 0; i < sampleRate * 0.3; i += 128) processor.process([[new Float32Array(128)]])
+  }
 
   // Use the same 128-sample blocks that the browser supplies to the worklet.
   for (; offset < samples.length; offset += 128) {

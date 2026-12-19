@@ -23,6 +23,9 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private energySamples = 0
   private noiseFloor = Infinity
   private noiseSamples = 0
+  private predictive = false
+  private onsetPeak = 0
+  private onsetMin = Infinity
   private voicedSamples = 0
   private hasWords = false
   private resumedAt = Infinity
@@ -40,6 +43,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         this.hasWords = false
         this.resumedAt = Infinity
         this.endpointMs = 1000
+        this.predictive = !!data.predictive
         this.listenerId = data.listenerId
         this.speech = 'waiting'
         this.energyWindowSize = data.listenerId === null ? 0 : Math.max(1, Math.round(sampleRate * energyWindowSeconds))
@@ -119,7 +123,22 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         this.noiseSamples += windowSize
       }
       const startThreshold = Math.max(calibrating ? 0.065 : 0.015, this.noiseFloor * 2.5)
+      if (!this.voicedSamples) {
+        this.onsetPeak = 0
+        this.onsetMin = Infinity
+      }
+      this.onsetPeak = Math.max(this.onsetPeak, rms)
+      this.onsetMin = Math.min(this.onsetMin, rms)
       this.voicedSamples = rms >= startThreshold ? this.voicedSamples + windowSize : 0
+      // A fan can start after calibration. Keep pre-roll while checking
+      // for speech modulation or a stronger onset.
+      if (this.predictive && this.onsetPeak < 0.03 && this.onsetPeak < this.onsetMin * 1.5) {
+        if (this.voicedSamples >= sampleRate * 0.1) {
+          this.noiseFloor = this.onsetMin
+          this.voicedSamples = 0
+        }
+        return
+      }
       if (this.voicedSamples >= sampleRate * onsetSeconds) {
         this.speech = 'speaking'
         this.port.postMessage({ type: 'speech_started', listenerId } satisfies SpeechMessage)
