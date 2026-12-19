@@ -3,7 +3,7 @@ import base64
 import json
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from uuid import UUID
 
 from starlette.websockets import WebSocketState
@@ -100,6 +100,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     if openai_client is not None:
         booking_extractor = OpenAIBookingExtractor(openai_client, api_key, model)
     synthesizer: SpeechSynthesizer | None = getattr(websocket.app.state, "synthesizer", None)
+    speech_session = synthesizer.call_session() if hasattr(synthesizer, "call_session") else None
     send_lock = asyncio.Lock()
     pending: set[asyncio.Task[None]] = set()
     previous_draft_turn: asyncio.Task[None] | None = None
@@ -125,19 +126,23 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             async with asyncio.timeout(10):
                 if hasattr(provider, "stream_pcm"):
                     chunks = []
-                    async for chunk in provider.stream_pcm(text):
-                        chunks.append(chunk)
-                        async with send_lock:
-                            if latest_turn_id != turn_id or not await can_send():
-                                return
-                            await websocket.send_json({
-                                "type": f"{event_type}_audio_chunk", "turn_id": turn_id,
-                                "draft_version": version, "pcm_base64": base64.b64encode(chunk).decode("ascii"),
-                                "sample_rate": 24000,
-                                **({"synthesis_first_chunk_ms": (time.perf_counter() - synthesis_started) * 1000}
-                                   if not streamed and measure_latency else {}),
-                            })
-                        streamed = True
+                    stream = speech_session or provider
+                    async with aclosing(stream.stream_pcm(text)) as audio_stream:
+                        async for chunk in audio_stream:
+                            chunks.append(chunk)
+                            async with send_lock:
+                                if latest_turn_id != turn_id or not await can_send():
+                                    return
+                                await websocket.send_json({
+                                    "type": f"{event_type}_audio_chunk", "turn_id": turn_id,
+                                    "draft_version": version, "pcm_base64": base64.b64encode(chunk).decode("ascii"),
+                                    "sample_rate": 24000,
+                                    **({"speech_connection": speech_session.timings}
+                                       if measure_latency and speech_session and not streamed else {}),
+                                    **({"synthesis_first_chunk_ms": (time.perf_counter() - synthesis_started) * 1000}
+                                       if not streamed and measure_latency else {}),
+                                })
+                            streamed = True
                     pcm = b"".join(chunks)
                     if not pcm:
                         raise SynthesisError("Deepgram returned empty audio")
@@ -405,5 +410,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if speech_session is not None:
+            await speech_session.close()
         if openai_client is not None:
             await openai_client.aclose()
