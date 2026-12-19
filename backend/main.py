@@ -240,7 +240,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                     if measure_latency and live and live.proposal:
                         await websocket.send_json({"type": "draft_timing", "turn_id": turn_id,
                                                    "hit": live.timings.get("hit", False),
-                                                   "speculative_calls": live.timings.get("speculative_calls", 0)})
+                                                   "speculative_calls": live.timings.get("speculative_calls", 0),
+                                                   "miss_reason": live.timings.get("miss_reason")})
             except (BookingExtractionError, TimeoutError):
                 pass
             extraction_ms = (time.perf_counter() - extraction_started) * 1000

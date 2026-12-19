@@ -19,7 +19,7 @@ async function main() {
             const msg = JSON.parse(data)
           if (msg.speech_connection && window.trace.length) window.trace.at(-1).speech = msg.speech_connection
           if (msg.type === 'draft_timing' && window.trace.length) {
-            Object.assign(window.trace.at(-1), { hit: msg.hit, speculativeCalls: msg.speculative_calls })
+            Object.assign(window.trace.at(-1), { hit: msg.hit, speculativeCalls: msg.speculative_calls, missReason: msg.miss_reason })
           }
           if (msg.live_timing_ms) window.trace.push(msg.live_timing_ms)
           })
