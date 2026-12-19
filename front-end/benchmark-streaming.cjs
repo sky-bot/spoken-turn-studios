@@ -11,12 +11,14 @@ async function main() {
     const page = await context.newPage()
     await page.addInitScript(() => {
       window.trace = []
+      window.turns = 0
       window.WebSocket = class extends WebSocket {
         constructor(...args) {
           super(...args)
           this.addEventListener('message', ({data}) => {
             if (typeof data !== 'string') return
             const msg = JSON.parse(data)
+          if (msg.type === 'turn_started') window.turns++
           if (msg.speech_connection && window.trace.length) window.trace.at(-1).speech = msg.speech_connection
           if (msg.type === 'draft_timing' && window.trace.length) {
             Object.assign(window.trace.at(-1), { hit: msg.hit, speculativeCalls: msg.speculative_calls })
@@ -46,11 +48,13 @@ async function main() {
     if (!signup.ok()) throw new Error(`signup ${signup.status()} ${await signup.text()}`)
     await page.reload()
     await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
-    await page.goto(`${baseUrl}/?latency=1&lead=1&adaptive=${process.env.ADAPTIVE || 0}&precompute=${process.env.PRECOMPUTE || 0}`)
+    await page.goto(`${baseUrl}/?latency=1&lead=${process.env.LEAD ?? 1}&adaptive=${process.env.ADAPTIVE || 0}&precompute=${process.env.PRECOMPUTE || 0}`)
     await page.getByRole('button', { name: 'Enable microphone' }).click()
     await page.getByRole('switch', { name: 'Hands-free' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Listening'), undefined, { timeout: 15000 })
-    const clip = fs.readFileSync(path.resolve(__dirname, '../tests/fixtures/hands-free/pause.wav')).toString('base64')
+    const fixture = process.env.FIXTURE || 'pause'
+    if (!['pause', 'correction', 'fan', 'silence'].includes(fixture)) throw new Error('Unknown fixture')
+    const clip = fs.readFileSync(path.resolve(__dirname, `../tests/fixtures/hands-free/${fixture}.wav`)).toString('base64')
     for (let i = 0; i < Number(process.env.TURNS || 1); i++) {
       const input = i === 0 && process.env.TURNS === '2'
         ? fs.readFileSync(path.resolve(__dirname, '../tests/fixtures/latency/follow-up.wav')).toString('base64')
@@ -58,15 +62,21 @@ async function main() {
       await page.waitForTimeout(300)
       const duration = await page.evaluate((data) => window.feedFixture(data), input)
       console.log('fixture_seconds', duration)
+      if (input === clip && ['fan', 'silence'].includes(fixture)) {
+        await page.waitForTimeout(duration * 1000 + 1500)
+        if (await page.evaluate(() => window.turns) !== i) throw new Error('Unexpected noise turn')
+        return
+      }
       await page.waitForFunction(count => (JSON.parse(sessionStorage.getItem('booking-latency-samples') || '[]')).length > count, i, { timeout: 40000 })
       const samples = await page.evaluate(() => sessionStorage.getItem('booking-latency-samples'))
       if (input === clip) {
+        if (await page.evaluate(() => window.turns) !== i + 1) throw new Error('Split turn')
         const body = await page.locator('body').innerText()
         if (!/for 4 guests, under Priya/i.test(body)) throw new Error('Unexpected read-back')
       }
       const timing = await page.evaluate(() => window.trace.at(-1))
       if (process.env.BENCHMARK_OUT) fs.appendFileSync(process.env.BENCHMARK_OUT,
-        JSON.stringify({ condition: process.env.BENCHMARK_CONDITION, timing, sample: {...JSON.parse(samples)[i], scenario: input === clip ? 'readback' : 'follow-up'} }) + '\n')
+        JSON.stringify({ fixture, condition: process.env.BENCHMARK_CONDITION, timing, sample: {...JSON.parse(samples)[i], scenario: input === clip ? 'readback' : 'follow-up'} }) + '\n')
       await page.waitForFunction(() => !document.body.innerText.includes('Playing response…') &&
         document.body.innerText.includes('Listening'), undefined, { timeout: 15000 })
     }
