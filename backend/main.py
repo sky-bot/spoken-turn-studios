@@ -425,6 +425,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                             observe_turn(live_turn, latest_turn_id)
                         if speech_task is not None:
                             speech_task.cancel()
+                        if speech_session is not None:
+                            speech_session.preconnect()
                     elif response["type"] == "turn_cancelled" and live_turn is not None:
                         live_turn.cancel()
                         live_turn = None

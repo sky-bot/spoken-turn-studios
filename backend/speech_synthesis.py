@@ -83,7 +83,32 @@ class SpeechSession:
         self.headers = {"Authorization": f"Token {key}"}
         self.idle = None
         self.expiry = None
+        self.warming = None
+        self.prepared_ms = None
         self.timings = {}
+
+    def preconnect(self):
+        if self.idle is None and (self.warming is None or self.warming.done()):
+            self.warming = asyncio.create_task(self._prepare())
+
+    async def _prepare(self):
+        start = time.perf_counter()
+        try:
+            socket = await connect(self.url, additional_headers=self.headers,
+                                   open_timeout=3, close_timeout=1)
+        except Exception:
+            # A failed handshake must not prevent on-demand synthesis.
+            return
+        if self.idle is not None:
+            await socket.close()
+            return
+        self.prepared_ms = round((time.perf_counter() - start) * 1000, 1)
+        self.park(socket)
+
+    def park(self, socket):
+        self.idle = socket
+        self.expiry = asyncio.get_running_loop().call_later(
+            30, lambda: asyncio.create_task(self.close()))
 
     def take(self):
         if self.expiry:
@@ -92,13 +117,24 @@ class SpeechSession:
         return socket
 
     async def close(self):
+        if self.warming is not None:
+            self.warming.cancel()
+            await asyncio.gather(self.warming, return_exceptions=True)
+            self.warming = None
+        self.prepared_ms = None
         socket = self.take()
         if socket is not None:
             await socket.close()
 
     async def stream_pcm(self, text: str) -> AsyncIterator[bytes]:
+        if self.warming is not None:
+            await asyncio.shield(self.warming)
+            self.warming = None
         socket = self.take()
-        self.timings = {"reused": socket is not None}
+        self.timings = {"reused": socket is not None and self.prepared_ms is None}
+        if self.prepared_ms is not None:
+            self.timings["preconnect_ms"] = self.prepared_ms
+            self.prepared_ms = None
         emitted = False
         for attempt in range(2):
             try:
@@ -114,13 +150,12 @@ class SpeechSession:
                             emitted = True
                             yield message
                     elif json.loads(message).get("type") == "Flushed" and emitted:
-                        self.idle, socket = socket, None
-                        self.expiry = asyncio.get_running_loop().call_later(
-                            30, lambda: asyncio.create_task(self.close()))
+                        self.park(socket)
+                        socket = None
                         return
                 raise SynthesisError("Missing speech flush")
             except Exception as exc:
-                if emitted or attempt or not self.timings["reused"]:
+                if emitted or attempt or not (self.timings["reused"] or "preconnect_ms" in self.timings):
                     raise SynthesisError("Deepgram streaming synthesis failed") from exc
                 self.timings["retry"] = True
             finally:
