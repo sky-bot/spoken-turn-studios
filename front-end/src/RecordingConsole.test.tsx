@@ -618,6 +618,29 @@ it('stops streamed speech when the caller corrects the read-back', async () => {
   expect(start).toMatchObject({ interrupted_readback: true, hands_free: true })
 })
 
+it('lets the caller interrupt the lead before the draft arrives', async () => {
+  const { port, readbackSource } = mockMicrophone()
+  render(<RecordingConsole />)
+  const socket = FakeSocket.instances[0]
+  act(() => { socket.readyState = FakeSocket.OPEN; socket.dispatchEvent(new Event('open')) })
+  fireEvent.click(screen.getByRole('button', { name: 'Enable microphone' }))
+  await screen.findByRole('button', { name: 'Disable microphone' })
+  fireEvent.click(screen.getByRole('switch', { name: 'Hands-free' }))
+  const reply = (event: object) => act(() => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) })))
+  reply({ type: 'booking_lead', turn_id: 'streamed', pcm_base64: 'AAA=' })
+  await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
+  const listen = port.postMessage.mock.calls.map(([message]) => message).reverse()
+    .find((message) => message.type === 'listen' && message.listenerId !== null)
+  if (!listen || listen.type !== 'listen' || listen.listenerId === null) throw new Error('Expected read-back listener')
+  act(() => port.dispatchEvent(new MessageEvent('message', {
+    data: { type: 'speech_started', listenerId: listen.listenerId },
+  })))
+  expect(readbackSource.stop).toHaveBeenCalledOnce()
+  const start = socket.send.mock.calls.map(([data]) => typeof data === 'string' ? JSON.parse(data) : null)
+    .find((message) => message?.type === 'turn_start')
+  expect(start).toMatchObject({ hands_free: true })
+})
+
 
 it.each(['push-to-talk', 'hands-free', 'text only'])('closes after the saved outcome (%s)', async (mode) => {
   const { readbackSource, stop } = mockMicrophone()

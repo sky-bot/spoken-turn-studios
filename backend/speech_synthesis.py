@@ -28,6 +28,20 @@ class DeepgramSynthesizer:
         self._client = client
         self._api_key = api_key
         self._model = model
+        self.lead = None
+
+    def prepare_lead(self):
+        # Only a constant phrase is shared between calls, never caller data.
+        if self.lead is None or (self.lead.done() and not self.lead.cancelled() and not self.lead.result()):
+            self.lead = asyncio.create_task(self._lead_audio())
+        return self.lead
+
+    async def _lead_audio(self):
+        try:
+            async with asyncio.timeout(8):
+                return b"".join([part async for part in self.stream_pcm("Let me check those details.")])
+        except (TimeoutError, SynthesisError):
+            return b""
 
     async def synthesize_mp3(self, text: str) -> bytes:
         try:
