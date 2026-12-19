@@ -273,9 +273,10 @@ export function useRecording(
         return
       }
       const reply = readReply(data)
-      if (handsFree && !endSent && new URLSearchParams(window.location.search).get('adaptive') === '1' &&
+      const adaptive = new URLSearchParams(window.location.search).get('adaptive')
+      if (handsFree && !endSent && (adaptive === '1' || adaptive === '2') &&
           reply?.type === 'endpoint_hint' && reply.turn_id === turnId) {
-        port.postMessage({ type: 'endpoint', turnId, complete: reply.complete === true, hasWords: reply.has_words === true } satisfies CaptureCommand)
+        port.postMessage({ type: 'endpoint', turnId, complete: reply.complete === true, hasWords: adaptive === '1' && reply.has_words === true } satisfies CaptureCommand)
         return
       }
       if (reply?.type === 'error' && (reply.turn_id === undefined || reply.turn_id === turnId)) {

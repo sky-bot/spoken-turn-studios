@@ -115,16 +115,28 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     lead_used = False
 
     def observe_turn(live, turn_id):
+        predictive = websocket.query_params.get("predict_end") == "1"
+        if predictive:
+            live.enable_prediction(pending)
         if openai_client is not None and websocket.query_params.get("precompute") == "1":
             live.proposal = Provisional(booking_extractor, requested_field_at_start, live.timings)
 
+        previous = None
+
         async def revision(text):
+            nonlocal previous
+            complete = complete_answer(text)
+            if predictive:
+                # Trust only stable words or a final covering the latest speech.
+                key = text.casefold().strip(" .!?")
+                complete = complete and " under " in key and (key == previous or live.covered_final() is not None)
+                previous = key
             if live.proposal:
                 live.proposal.revise(text, complete_answer(text) and confirmation_decision(text) is None)
             async with send_lock:
                 if live_turn is live:
                     await websocket.send_json({"type": "endpoint_hint", "turn_id": turn_id,
-                                               "complete": complete_answer(text), "has_words": bool(text.strip())})
+                                               "complete": complete, "has_words": bool(text.strip())})
         live.on_revision = revision
 
     async def can_send() -> bool:
