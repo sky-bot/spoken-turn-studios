@@ -39,7 +39,7 @@ class DeepgramSynthesizer:
     async def _lead_audio(self):
         try:
             async with asyncio.timeout(8):
-                return b"".join([part async for part in self.stream_pcm("Let me check those details.")])
+                return b"".join([part async for part in self.stream_pcm("One moment.")])
         except (TimeoutError, SynthesisError):
             return b""
 
