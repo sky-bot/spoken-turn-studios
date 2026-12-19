@@ -52,6 +52,9 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
       if (attempt === 0 || !callId.current) callId.current = crypto.randomUUID()
       backendUrl.searchParams.set('call_id', callId.current)
       backendUrl.searchParams.set('model', model)
+      if (new URLSearchParams(window.location.search).get('precompute') === '1') {
+        backendUrl.searchParams.set('precompute', '1')
+      }
       if (measureLatency) backendUrl.searchParams.set('latency_timing', '1')
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'

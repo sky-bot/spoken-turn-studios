@@ -95,6 +95,7 @@ class DeepgramLiveTurn:
         self._api_key = api_key
         self._sample_rate = sample_rate
         self.on_revision = None
+        self.proposal = None
         self.started = time.perf_counter()
         self.timings = {}
         self._chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
@@ -117,6 +118,8 @@ class DeepgramLiveTurn:
             raise TranscriptionError("Live transcription failed") from exc
 
     def cancel(self) -> None:
+        if self.proposal:
+            self.proposal.cancel()
         self._task.cancel()
 
     async def _run(self) -> str:
