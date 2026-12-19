@@ -27,6 +27,10 @@ def test_only_flushed_speech_is_reused(monkeypatch):
 
     async def check():
         session = speech.SpeechSession("voice", "test")
+        session.preconnect()
+        session.preconnect()
+        await asyncio.sleep(0)
+        assert len(sockets) == 1
         for _ in range(2):
             assert [chunk async for chunk in session.stream_pcm("hello")] == [b"ab"]
         assert len(sockets) == 1
