@@ -70,6 +70,19 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+async def wait_for_booking(extraction, acknowledge, delay=2.0):
+    """Keep extraction running during the grace period. Never leave a late timer."""
+    try:
+        done, _ = await asyncio.wait({extraction}, timeout=delay)
+        if not done:
+            await acknowledge(extraction)
+        return await extraction
+    finally:
+        if not extraction.done():
+            extraction.cancel()
+            await asyncio.gather(extraction, return_exceptions=True)
+
+
 @app.websocket("/ws")
 async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: str = "local") -> None:
     async def signed_in() -> bool:
@@ -210,7 +223,6 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         turn_requested_field: RequestedFields | None,
         live: DeepgramLiveTurn | None,
     ):
-        nonlocal lead_used
         if not transcript.strip():
             if previous_turn is not None:
                 await previous_turn
@@ -220,14 +232,15 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         update = None
         extraction_ms = None
         if decision is None:
-            if (lead and lead.done() and not lead.cancelled() and not lead_used
-                    and live and complete_answer(transcript) and " under " in transcript.lower()
-                    and lead.result()):
+            async def acknowledge(extraction):
+                nonlocal lead_used
                 async with send_lock:
-                    if latest_turn_id == turn_id and await can_send():
+                    if (latest_turn_id == turn_id and not lead_used and await can_send()
+                            and not extraction.done()):
                         lead_used = True
                         await websocket.send_json({"type": "booking_lead", "turn_id": turn_id,
                                                    "pcm_base64": base64.b64encode(lead.result()).decode("ascii")})
+
             extraction_started = time.perf_counter()
             try:
                 async with asyncio.timeout(30):
@@ -236,7 +249,14 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
                     if update is None and live and live.proposal:
                         update = await live.proposal.resolve(transcript)
                     if update is None:
-                        update = await extractor.extract(transcript, turn_requested_field)
+                        request = extractor.extract(transcript, turn_requested_field)
+                        if (lead and lead.done() and not lead.cancelled() and not lead_used
+                                and live and complete_answer(transcript) and " under " in transcript.lower()
+                                and lead.result()):
+                            extraction = asyncio.create_task(request)
+                            update = await wait_for_booking(extraction, acknowledge)
+                        else:
+                            update = await request
                     if measure_latency and live and live.proposal:
                         await websocket.send_json({"type": "draft_timing", "turn_id": turn_id,
                                                    "hit": live.timings.get("hit", False),
