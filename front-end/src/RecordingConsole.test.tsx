@@ -604,7 +604,7 @@ it('stops streamed speech when the caller corrects the read-back', async () => {
   reply({ type: 'booking_readback', turn_id: 'streamed', draft_version: 1,
     text: 'For six guests. Is that correct?', audio_pending: true })
   reply({ type: 'booking_readback_audio_chunk', turn_id: 'streamed', draft_version: 1,
-    pcm_base64: 'AAA=', sample_rate: 24000 })
+    pcm_base64: btoa('\0'.repeat(7680)), sample_rate: 24000 })
   await waitFor(() => expect(readbackSource.start).toHaveBeenCalledOnce())
   const listen = port.postMessage.mock.calls.map(([message]) => message).reverse()
     .find((message) => message.type === 'listen' && message.listenerId !== null)
