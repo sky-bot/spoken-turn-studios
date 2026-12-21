@@ -132,3 +132,15 @@ npm --prefix front-end test -- src/pcmCapture.test.ts
 The frontend feeds the WAVs through the real AudioWorklet processor at 16 and 48 kHz and checks turn boundaries and PCM output. The backend checks that each speech fixture runs through the WebSocket once and produces the expected draft using deterministic transcription and extraction doubles. The checks require no provider credentials.
 
 In the browser, enable **Hands-free**, wait for **Listening…**, and say “Tomorrow at seven p.m. … for four under Priya” with a brief pause at the ellipsis. On a fresh draft, try “Tomorrow at seven p.m. for six … actually, make that four, under Priya.” Each should produce one transcript and a draft for four. Leave the mic listening while you stay quiet with a steady fan running and check that no transcript appears. The detector allows one second of quiet before sending a turn.
+
+
+## Conversation regression tests
+
+The [conversation suite](tests/conversation/README.md) covers pauses, self-corrections, changes to booking details, read-back interruption, stale confirmation, duplicate yes and disconnect recovery. It runs without external API credentials. [Recorded test results](benchmarks/conversation-regression/report.md) distinguish browser checks from scripted provider behavior.
+
+After installing dependencies and building the frontend, run:
+
+```powershell
+python -m pytest -q
+npm run test:conversation --prefix front-end
+```

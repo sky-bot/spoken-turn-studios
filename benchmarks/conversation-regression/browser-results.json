@@ -1,0 +1,24 @@
+[
+  {
+    "scenario": "pause",
+    "status": "passed",
+    "turns": 2,
+    "commits": 1,
+    "durationMs": 23647.5709
+  },
+  {
+    "scenario": "correction",
+    "status": "passed",
+    "turns": 2,
+    "commits": 1,
+    "durationMs": 25730.749399999997
+  },
+  {
+    "scenario": "interruption",
+    "status": "passed",
+    "turns": 3,
+    "commits": 1,
+    "interruptionMs": 0.09999990463256836,
+    "durationMs": 27054.433100000002
+  }
+]
