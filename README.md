@@ -2,6 +2,14 @@
 
 A voice-first platform for building, testing, and tracing real-time AI agents.
 
+[![Watch the hands-free booking demo](docs/hands-free-booking-demo.jpg)](docs/hands-free-booking-demo.mp4)
+
+[Watch the 35-second booking demo with audio](docs/hands-free-booking-demo.mp4)
+
+A caller books for four, checks the spoken read-back, and confirms with a yes. The agent saves one reservation, thanks the caller, and switches off the microphone. Recorded with a prerecorded caller, live Deepgram speech services, and GPT-5.4 mini. Response pauses are preserved.
+
+[Demo recording details](docs/hands-free-booking-demo.md) · [Booking trace](docs/hands-free-booking-demo-trace.json)
+
 [Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
 
 ## Run locally
