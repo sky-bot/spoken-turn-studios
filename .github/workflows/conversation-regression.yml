@@ -1,0 +1,49 @@
+name: Conversation regression
+
+on:
+  pull_request:
+  push:
+    branches: [main, codex/preconnect-voice]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conversation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: front-end/package-lock.json
+      - name: Install backend and browser dependencies
+        run: |
+          python -m pip install -r backend/requirements-dev.txt
+          npm ci --prefix front-end
+          node front-end/node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Backend regression suite
+        run: python -m pytest -q --junitxml=tests/conversation/artifacts/backend.xml
+      - name: Frontend unit and audio fixture tests
+        run: npm test --prefix front-end
+      - name: Build the real frontend
+        run: npm run build --prefix front-end
+      - name: Browser conversation scenarios
+        env:
+          CONVERSATION_PYTHON: python
+        run: npm run test:conversation --prefix front-end
+      - name: Upload conversation results and failure screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: conversation-regression
+          path: tests/conversation/artifacts/
+          if-no-files-found: warn

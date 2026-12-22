@@ -1,0 +1,90 @@
+[
+  {
+    "id": "pause",
+    "fixture": "hands-free/pause.wav",
+    "turns": [
+      {
+        "transcript": "Tomorrow at 7 PM for four under Priya.",
+        "update": {
+          "date": "Tomorrow",
+          "time": "7 PM",
+          "party_size": 4,
+          "guest_name": "Priya",
+          "unclear_fields": []
+        }
+      },
+      {
+        "transcript": "Yes."
+      }
+    ],
+    "expected": {
+      "date": "Tomorrow",
+      "time": "7 PM",
+      "party_size": 4,
+      "guest_name": "Priya",
+      "unclear_fields": []
+    }
+  },
+  {
+    "id": "correction",
+    "fixture": "hands-free/correction.wav",
+    "turns": [
+      {
+        "transcript": "Tomorrow at 7 PM for six, actually make that four, under Priya.",
+        "update": {
+          "date": "Tomorrow",
+          "time": "7 PM",
+          "party_size": 4,
+          "guest_name": "Priya",
+          "unclear_fields": []
+        }
+      },
+      {
+        "transcript": "Yes."
+      }
+    ],
+    "expected": {
+      "date": "Tomorrow",
+      "time": "7 PM",
+      "party_size": 4,
+      "guest_name": "Priya",
+      "unclear_fields": []
+    }
+  },
+  {
+    "id": "interruption",
+    "fixture": "hands-free/pause.wav",
+    "turns": [
+      {
+        "transcript": "Tomorrow at 7 PM for four under Priya.",
+        "update": {
+          "date": "Tomorrow",
+          "time": "7 PM",
+          "party_size": 4,
+          "guest_name": "Priya",
+          "unclear_fields": []
+        }
+      },
+      {
+        "transcript": "Actually make that six.",
+        "update": {
+          "date": null,
+          "time": null,
+          "party_size": 6,
+          "guest_name": null,
+          "unclear_fields": []
+        }
+      },
+      {
+        "transcript": "Yes."
+      }
+    ],
+    "expected": {
+      "date": "Tomorrow",
+      "time": "7 PM",
+      "party_size": 6,
+      "guest_name": "Priya",
+      "unclear_fields": []
+    }
+  }
+]
