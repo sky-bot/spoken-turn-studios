@@ -1,0 +1,37 @@
+[
+  {
+    "event": "draft_confirmed",
+    "at": "2026-12-18T18:39:08.418718+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318",
+    "draft_version": 2,
+    "date": "2026-12-20",
+    "party_size": 6
+  },
+  {
+    "event": "booking_attempt",
+    "at": "2026-12-18T18:39:08.418734+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318"
+  },
+  {
+    "event": "reservation_committed",
+    "at": "2026-12-18T18:39:08.418787+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318",
+    "reservation_id": "2454cc7a37bb4e7fa842a09fea348b5b"
+  },
+  {
+    "event": "disconnected",
+    "at": "2026-12-18T18:39:08.438028+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318"
+  },
+  {
+    "event": "reconnected",
+    "at": "2026-12-18T18:39:08.860586+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318"
+  },
+  {
+    "event": "outcome_recovered",
+    "at": "2026-12-18T18:39:08.860883+00:00",
+    "attempt_id": "de4410273c50449c956e2ac090452318",
+    "reservation_id": "2454cc7a37bb4e7fa842a09fea348b5b"
+  }
+]

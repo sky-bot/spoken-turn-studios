@@ -2,6 +2,8 @@
 
 A voice-first platform for building, testing, and tracing real-time AI agents.
 
+## Reviewer demo
+
 [![Watch the hands-free booking demo](docs/hands-free-booking-demo.jpg)](docs/hands-free-booking-demo.mp4)
 
 [Watch the 35-second booking demo with audio](docs/hands-free-booking-demo.mp4)
@@ -11,6 +13,8 @@ A caller books for four, checks the spoken read-back, and confirms with a yes. T
 [Demo recording details](docs/hands-free-booking-demo.md) · [Booking trace](docs/hands-free-booking-demo-trace.json)
 
 [Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
+
+[Watch the earlier interruption-and-recovery recording](docs/hands-free-recovery-demo.mp4) · [Inspect its call trace](docs/hands-free-booking-trace.json) · [Run the recovery replay](#replay-the-dropped-booking) · [Read the latency baseline](benchmarks/booking-latency/pilot-report.md)
 
 ## Run locally
 
