@@ -29,6 +29,7 @@ function duration(value: unknown) {
 }
 
 export function useBackendConnection(enabled: boolean, model = "local", measureLatency = false) {
+  const [lead, setLead] = useState<{ turnId: string; chunks: string[] }>()
   const [status, setStatus] = useState<ConnectionStatus>('Connecting')
   const [modelError, setModelError] = useState<string | null>(null)
   const [response, setResponse] = useState<BookingResponse | null>(null)
@@ -52,6 +53,10 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
       if (attempt === 0 || !callId.current) callId.current = crypto.randomUUID()
       backendUrl.searchParams.set('call_id', callId.current)
       backendUrl.searchParams.set('model', model)
+      if (new URLSearchParams(window.location.search).get('lead') === '1') backendUrl.searchParams.set('lead', '1')
+      if (new URLSearchParams(window.location.search).get('precompute') === '1') {
+        backendUrl.searchParams.set('precompute', '1')
+      }
       if (measureLatency) backendUrl.searchParams.set('latency_timing', '1')
       socket = new WebSocket(backendUrl.href)
       socket.binaryType = 'arraybuffer'
@@ -79,6 +84,12 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
       } catch {
         return
       }
+      if (reply?.type === 'booking_lead' && typeof reply.turn_id === 'string' &&
+          typeof reply.pcm_base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(reply.pcm_base64)) {
+        setLead({ turnId: reply.turn_id, chunks: [reply.pcm_base64] })
+        return
+      }
+      if (reply?.type === 'turn_started' || reply?.type === 'booking_session') setLead(undefined)
       if (reply?.type === 'model_error' && typeof reply.message === 'string') {
         setModelError(reply.message)
         setStatus('Connection failed')
@@ -205,6 +216,6 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
     setBookingInterrupted(false)
   }, [])
 
-  return { status, modelError, reconnect, startFreshCall, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
+  return { lead, status, modelError, reconnect, startFreshCall, socket: currentSocket, response, restoredDraft, resumed, trace, demo, armDemoDisconnect,
     bookingInterrupted, recoveringBooking, finishRecovery }
 }

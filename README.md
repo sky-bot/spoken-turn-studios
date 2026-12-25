@@ -4,11 +4,17 @@ A voice-first platform for building, testing, and tracing real-time AI agents.
 
 ## Reviewer demo
 
-[Watch the hands-free booking video](docs/hands-free-booking-demo.mp4) · [Inspect its call trace](docs/hands-free-booking-trace.json) · [Run the one-command recovery replay](#replay-the-dropped-booking) · [Read the response-time baseline](benchmarks/booking-latency/pilot-report.md)
+[![Watch the hands-free booking demo](docs/hands-free-booking-demo.jpg)](docs/hands-free-booking-demo.mp4)
 
-The browser recording uses a virtual microphone with prerecorded speech, live transcription and speech synthesis, and the mock restaurant inventory. It shows a natural pause within one turn, a spoken correction during read-back, and recovery after a simulated disconnect following the booking. The recovered reservation ID matches the committed ID in the trace. Inventory changes once, from five bookings and 20 guests available to four bookings and 14 guests available.
+[Watch the 35-second booking demo with audio](docs/hands-free-booking-demo.mp4)
 
-[Watch the earlier dropped-booking demo](docs/booking-recovery-demo.mp4) · [Inspect its trace](docs/booking-recovery-trace.json)
+A caller books for four, checks the spoken read-back, and confirms with a yes. The agent saves one reservation, thanks the caller, and switches off the microphone. Recorded with a prerecorded caller, live Deepgram speech services, and GPT-5.4 mini. Response pauses are preserved.
+
+[Demo recording details](docs/hands-free-booking-demo.md) · [Booking trace](docs/hands-free-booking-demo-trace.json)
+
+[Watch the dropped-booking browser demo](docs/booking-recovery-demo.mp4) · [Inspect the example call trace](docs/booking-recovery-trace.json)
+
+[Watch the earlier interruption-and-recovery recording](docs/hands-free-recovery-demo.mp4) · [Inspect its call trace](docs/hands-free-booking-trace.json) · [Run the recovery replay](#replay-the-dropped-booking) · [Read the latency baseline](benchmarks/booking-latency/pilot-report.md)
 
 ## Run locally
 
@@ -130,3 +136,15 @@ npm --prefix front-end test -- src/pcmCapture.test.ts
 The frontend feeds the WAVs through the real AudioWorklet processor at 16 and 48 kHz and checks turn boundaries and PCM output. The backend checks that each speech fixture runs through the WebSocket once and produces the expected draft using deterministic transcription and extraction doubles. The checks require no provider credentials.
 
 In the browser, enable **Hands-free**, wait for **Listening…**, and say “Tomorrow at seven p.m. … for four under Priya” with a brief pause at the ellipsis. On a fresh draft, try “Tomorrow at seven p.m. for six … actually, make that four, under Priya.” Each should produce one transcript and a draft for four. Leave the mic listening while you stay quiet with a steady fan running and check that no transcript appears. The detector allows one second of quiet before sending a turn.
+
+
+## Conversation regression tests
+
+The [conversation suite](tests/conversation/README.md) covers pauses, self-corrections, changes to booking details, read-back interruption, stale confirmation, duplicate yes and disconnect recovery. It runs without external API credentials. [Recorded test results](benchmarks/conversation-regression/report.md) distinguish browser checks from scripted provider behavior.
+
+After installing dependencies and building the frontend, run:
+
+```powershell
+python -m pytest -q
+npm run test:conversation --prefix front-end
+```

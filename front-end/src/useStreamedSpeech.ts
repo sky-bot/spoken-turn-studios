@@ -11,7 +11,7 @@ type Stream = {
 }
 
 export function useStreamedSpeech(contextRef: RefObject<AudioContext | null>, turnId: string | undefined,
-  chunks: string[] | undefined, complete: boolean, enabled: boolean, measureLatency: boolean) {
+  chunks: string[] | undefined, complete: boolean, enabled: boolean, measureLatency: boolean, after = 0) {
   const stream = useRef<Stream | null>(null)
   const [playing, setPlaying] = useState(false)
   const [settledTurnId, setSettledTurnId] = useState<string>()
@@ -42,7 +42,7 @@ export function useStreamedSpeech(contextRef: RefObject<AudioContext | null>, tu
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(context.destination)
-      const startAt = Math.max(context.currentTime + 0.04, current.nextAt)
+      const startAt = Math.max(context.currentTime + 0.04, current.nextAt, after)
       source.start(startAt)
       current.nextAt = startAt + buffer.duration
       current.sources.push(source)
@@ -58,7 +58,7 @@ export function useStreamedSpeech(contextRef: RefObject<AudioContext | null>, tu
         if (!current.stopped) { setPlaying(false); setSettledTurnId(turnId) }
       }, Math.max(0, (current.nextAt - context.currentTime) * 1000 + 40))
     }
-  }, [contextRef, turnId, chunks, complete, enabled, measureLatency, settledTurnId])
+  }, [contextRef, turnId, chunks, complete, enabled, measureLatency, settledTurnId, after])
 
   useEffect(() => () => {
     const current = stream.current
@@ -70,7 +70,7 @@ export function useStreamedSpeech(contextRef: RefObject<AudioContext | null>, tu
   }, [])
 
   return {
-    playing, playback, settledTurnId,
+    playing, playback, settledTurnId, endsAt: stream.current?.nextAt ?? 0,
     stop: () => {
       const current = stream.current
       if (!current) return

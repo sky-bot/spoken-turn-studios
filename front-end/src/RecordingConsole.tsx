@@ -52,9 +52,18 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     response?.turnId,
     measureLatency,
   )
+  const lead = connection.lead
+  const intro = useStreamedSpeech(microphone.audioContext, lead?.turnId, lead?.chunks, true,
+    !busy && micActive && !disconnected && lead?.turnId !== interruptedReadbackId, measureLatency)
+  const stopDetachedLead = useEffectEvent(() => intro.stop())
+  useEffect(() => {
+    if (!micActive || disconnected || !lead) stopDetachedLead()
+  }, [micActive, disconnected, lead])
+  const sameLead = !!lead && lead.turnId === response?.turnId && intro.playback?.turnId === lead.turnId
   const streamed = useStreamedSpeech(microphone.audioContext, response?.turnId, response?.audioChunks,
     response?.audio !== undefined, !busy && microphone.status === 'active' &&
-    (response?.restored || interruptedReadbackId !== response?.turnId), measureLatency)
+    (response?.restored || interruptedReadbackId !== response?.turnId), measureLatency,
+    lead && lead.turnId === response?.turnId ? intro.endsAt : 0)
   const playback = streamed.playback ?? autoplay.playback
   useEffect(() => {
     const sample = timing?.benchmark
@@ -70,7 +79,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
 
     saveLatencySample({
       turnId: sample.turnId, mode: sample.mode, model: bookingModel,
-      firstAfterRefresh: sample.firstAfterRefresh, scenario, clock: playback.clock,
+      endpointMs: sample.endpointMs, firstAfterRefresh: sample.firstAfterRefresh, scenario, clock: playback.clock,
       endOfTurnMs: timing.releasedAt - sample.lastVoiceAt,
       transcriptionMs: timing.transcriptionRequestMs,
       extractionMs: response.extractionMs,
@@ -79,9 +88,13 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
       firstAudioMs: response.firstAudioMs,
       browserPlaybackMs: playback.onsetAt - response.audioReceivedAt,
       lastWordToPlaybackMs: playback.onsetAt - sample.lastVoiceAt,
+      ...(sameLead && intro.playback && lead && {
+        leadMs: intro.playback.onsetAt - sample.lastVoiceAt,
+        gapMs: Math.max(0, playback.onsetAt - intro.playback.onsetAt - atob(lead.chunks[0]).length / 48),
+      }),
     })
-  }, [playback, response, timing, bookingModel])
-  const responsePlaying = autoplay.playing || streamed.playing || manualReadback || browserVoice || userPlayback
+  }, [playback, response, timing, bookingModel, lead, intro.playback, sameLead])
+  const responsePlaying = intro.playing || autoplay.playing || streamed.playing || manualReadback || browserVoice || userPlayback
   const responsePending = response?.audio?.phase === 'ready'
     ? interruptedReadbackId !== response.turnId && autoplay.settledTurnId !== response.turnId &&
       streamed.settledTurnId !== response.turnId
@@ -111,7 +124,7 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     !finishing && !recovering && !bookingComplete
   const readbackBargeIn = response?.kind === 'booking_readback' &&
     (autoplay.playing || streamed.playing || manualReadback || browserVoice)
-  const listening = handsFree && canRecord && (!agentBusy || readbackBargeIn)
+  const listening = handsFree && canRecord && (!agentBusy || readbackBargeIn || intro.playing)
   const handleSpeech = useEffectEvent((message: SpeechMessage) => {
     if (!listening) return
     if (message.type === 'speech_started') startRecording(true)
@@ -163,12 +176,13 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
 
   function startRecording(handsFreeTurn = false) {
     const interruptedReadback = response?.kind === 'booking_readback' && responsePlaying
+    intro.stop()
     autoplay.stop()
     streamed.stop()
     readbackPlayer.current?.pause()
     window.speechSynthesis?.cancel()
     setBrowserVoice(false)
-    setInterruptedReadbackId(response?.turnId)
+    setInterruptedReadbackId(intro.playing ? lead?.turnId : response?.turnId)
     return recording.start(handsFreeTurn, interruptedReadback)
   }
 
