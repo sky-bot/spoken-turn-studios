@@ -51,3 +51,30 @@ Run the offline reporter checks with
 ```powershell
 python -m unittest discover -s tests/benchmark -v
 ```
+
+## Phase 1 comparison
+
+The URL parameter adaptive=2 enables predictive completion for hands-free calls.
+It uses provider endpointing, stable completion hints and a Finalize flush after
+180 ms of quiet PCM on a complete-looking transcript. Capture continues. A provider
+final must cover the last voiced PCM before it can replace normal finalization.
+Resumed speech or a new transcript revision invalidates that candidate. Uncertain
+requests retain the one-second endpoint. Push-to-talk remains manual.
+
+Use ADAPTIVE=0 for fixed, ADAPTIVE=1 for the existing adaptive mode, and ADAPTIVE=2
+for the predictive candidate with scripts/benchmark_main_live.cjs. The default
+remains fixed. Alternate matched batches with identical fixtures, model and voice.
+Record last-word-to-transcript time as endOfTurnMs + transcriptionMs so shorter
+silence cannot hide a longer provider tail. The issue #58 transcript goal is
+400 ms median. Report candidate reuse counts from early_final markers and flush
+attempts from finalize_sent markers.
+
+The flush response is optional. A missing response or incomplete audio coverage
+uses the normal CloseStream path. No draft is published or reservation written
+during prediction. See https://developers.deepgram.com/docs/finalize.
+
+Run node scripts/compare_live.cjs with COMPARISON_DIR set to a fresh directory
+to alternate fixed and predictive batches for ten rounds (60 calls). Every round
+has pause, correction and interruption scenarios for each mode. The order reverses
+each round. The combined samples.jsonl can be passed to report_main_live.py.
+Failed batches remain in the output and cause a nonzero final exit status.

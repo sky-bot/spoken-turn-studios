@@ -94,22 +94,63 @@ class DeepgramLiveTurn:
     def __init__(self, api_key: str, sample_rate: int) -> None:
         self._api_key = api_key
         self._sample_rate = sample_rate
+        self.predict_end = False
+        self._received = 0
+        self._last_voice = 0
+        self._candidate: tuple[int, str] | None = None
+        self._prediction_complete = False
+        self._finalize_voice = -1
         self.on_revision = None
         self.proposal = None
         self.started = time.perf_counter()
         self.timings = {}
-        self._chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self._chunks: asyncio.Queue[bytes | tuple[str, int] | None] = asyncio.Queue()
         self._task = asyncio.create_task(self._run())
+
+    def enable_prediction(self, pending) -> None:
+        # Called synchronously before the stream task first runs.
+        self.predict_end = True
+        self._pending = pending
 
     def mark(self, event: str) -> None:
         self.timings[event] = round((time.perf_counter() - self.started) * 1000, 1)
 
     def feed(self, pcm: bytes) -> None:
         if pcm:
+            if self.predict_end:
+                # PCM arrives in 20 ms frames. Be more conservative than the
+                # browser VAD: even a quiet peak can invalidate an early final.
+                samples = memoryview(pcm).cast("h")
+                self._received += len(samples)
+                if max(samples) > 160 or min(samples) < -160:
+                    self._last_voice = self._received
             self._chunks.put_nowait(pcm)
+            if (self.predict_end and self._prediction_complete and self._last_voice > 0
+                    and self._received - self._last_voice >= self._sample_rate * .18
+                    and self._finalize_voice != self._last_voice):
+                self._finalize_voice = self._last_voice
+                self._chunks.put_nowait(("Finalize", self._received))
+
+    def covered_final(self) -> str | None:
+        if self._candidate is None:
+            return None
+        covered, text = self._candidate
+        if 0 < self._last_voice <= covered and complete_answer(text):
+            return text
+        return None
 
     async def finish(self) -> str:
         self.mark("turn_end")
+        candidate = self.covered_final()
+        if candidate and not self._task.done():
+            self.mark("early_final")
+            self._task.cancel()
+            # The WebSocket close handshake can take another round trip.
+            # The call owns this task until cleanup completes.
+            cleanup = asyncio.create_task(self._finish_close())
+            self._pending.add(cleanup)
+            cleanup.add_done_callback(self._pending.discard)
+            return candidate
         self._chunks.put_nowait(None)
         try:
             async with asyncio.timeout(8):
@@ -117,15 +158,19 @@ class DeepgramLiveTurn:
         except Exception as exc:
             raise TranscriptionError("Live transcription failed") from exc
 
+    async def _finish_close(self) -> None:
+        await asyncio.gather(self._task, return_exceptions=True)
+
     def cancel(self) -> None:
         if self.proposal:
             self.proposal.cancel()
         self._task.cancel()
 
     async def _run(self) -> str:
+        endpointing = "120" if self.predict_end else "false"
         url = ("wss://api.deepgram.com/v1/listen?model=nova-3&language=en"
                f"&smart_format=true&encoding=linear16&sample_rate={self._sample_rate}"
-               "&channels=1&interim_results=true&endpointing=false")
+               f"&channels=1&interim_results=true&endpointing={endpointing}")
         finals: list[str] = []
         interim = ""
         async with connect(url, additional_headers={"Authorization": f"Token {self._api_key}"}) as socket:
@@ -133,6 +178,11 @@ class DeepgramLiveTurn:
 
             async def send_audio() -> None:
                 while (chunk := await self._chunks.get()) is not None:
+                    if isinstance(chunk, tuple):
+                        if self._last_voice <= chunk[1] and self._prediction_complete:
+                            await socket.send(json.dumps({"type": "Finalize"}))
+                            self.mark("finalize_sent")
+                        continue
                     await socket.send(chunk)
                     self.mark("last_pcm")
                 await socket.send(json.dumps({"type": "CloseStream"}))
@@ -157,6 +207,14 @@ class DeepgramLiveTurn:
                         interim = ""
                     else:
                         interim = text
+                    if self.predict_end:
+                        if text:
+                            self._candidate = None
+                        if message.get("is_final") and (message.get("speech_final") or message.get("from_finalize")) and finals:
+                            end = message.get("start", 0) + message.get("duration", 0)
+                            self._candidate = (min(self._received, round(end * self._sample_rate)), " ".join(finals))
+                            self.mark("candidate")
+                    self._prediction_complete = complete_answer(" ".join([*finals, interim]).strip())
                     if self.on_revision and "turn_end" not in self.timings:
                         await self.on_revision(" ".join([*finals, interim]).strip())
                 self.mark("closed")

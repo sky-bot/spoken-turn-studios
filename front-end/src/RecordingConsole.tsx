@@ -141,7 +141,8 @@ export function RecordingConsole({ authorized, onAuthRequired, accountControls, 
     }
     port.addEventListener('message', onSpeech)
     port.start()
-    port.postMessage({ type: 'listen', listenerId } satisfies CaptureCommand)
+    const predictive = new URLSearchParams(window.location.search).get('adaptive') === '2'
+    port.postMessage({ type: 'listen', listenerId, predictive } satisfies CaptureCommand)
     return () => {
       port.removeEventListener('message', onSpeech)
       port.postMessage({ type: 'listen', listenerId: null } satisfies CaptureCommand)

@@ -1,0 +1,88 @@
+{
+  "fixed": {
+    "calls": 30,
+    "failed": 0,
+    "readback": {
+      "playback": {
+        "median": 3063.69083329757,
+        "p95": 3832.6853333094914
+      },
+      "transcript": {
+        "median": 1326.6578499705065,
+        "p95": 1552.7649000287056
+      },
+      "stages": {
+        "endOfTurnMs": 1000.0,
+        "transcriptionMs": 325.12719999067485,
+        "extractionMs": 1211.0437000228558,
+        "firstAudioMs": 309.61840000236407,
+        "browserPlaybackMs": 92.45916665474488
+      },
+      "early_finals": 0
+    },
+    "confirmation": {
+      "playback": {
+        "median": 2449.4888333392937,
+        "p95": 3166.228000011917
+      },
+      "transcript": {
+        "median": 2027.594550017966,
+        "p95": 2748.9173000119627
+      },
+      "stages": {
+        "endOfTurnMs": 1000.0,
+        "transcriptionMs": 1027.594550017966,
+        "extractionMs": 0.0,
+        "firstAudioMs": 309.79545004083775,
+        "browserPlaybackMs": 90.91249998807871
+      },
+      "early_finals": 0
+    },
+    "flushes": 0,
+    "gaps": 60,
+    "slowest_readback": 6373.994666654744
+  },
+  "predictive": {
+    "calls": 30,
+    "failed": 0,
+    "readback": {
+      "playback": {
+        "median": 2964.915500017879,
+        "p95": 5284.7403333690945
+      },
+      "transcript": {
+        "median": 1307.8084000153467,
+        "p95": 3883.9809999917634
+      },
+      "stages": {
+        "endOfTurnMs": 1000.0,
+        "transcriptionMs": 303.5292999993544,
+        "extractionMs": 1220.027499977732,
+        "firstAudioMs": 305.7140499877278,
+        "browserPlaybackMs": 88.7661666607055
+      },
+      "early_finals": 8
+    },
+    "confirmation": {
+      "playback": {
+        "median": 2465.360166666669,
+        "p95": 4533.609666678585
+      },
+      "transcript": {
+        "median": 2023.4994500060566,
+        "p95": 4062.0276000117883
+      },
+      "stages": {
+        "endOfTurnMs": 1000.0,
+        "transcriptionMs": 1023.4994500060566,
+        "extractionMs": 0.0,
+        "firstAudioMs": 305.35609999787994,
+        "browserPlaybackMs": 91.03733332737283
+      },
+      "early_finals": 0
+    },
+    "flushes": 14,
+    "gaps": 61,
+    "slowest_readback": 8154.837999976156
+  }
+}
