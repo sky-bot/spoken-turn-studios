@@ -28,6 +28,7 @@ from speech_synthesis import SpeechSynthesizer, SynthesisError, configured_synth
 from transcription import complete_answer, TRANSCRIPTION_TIMEOUT_SECONDS, DeepgramLiveTurn, Transcriber, TranscriptionError, configured_transcriber
 from wav_encoder import encode_wav
 from provisional import Provisional, party_correction
+from deterministic_updates import deterministic_update
 
 
 logger = logging.getLogger('uvicorn.error')
@@ -220,6 +221,8 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         update = None
         extraction_ms = None
         if decision is None:
+            rules_enabled = websocket.query_params.get("deterministic") == "1"
+            rule_hit = False
             if (lead and lead.done() and not lead.cancelled() and not lead_used
                     and live and complete_answer(transcript) and " under " in transcript.lower()
                     and lead.result()):
@@ -231,7 +234,10 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             extraction_started = time.perf_counter()
             try:
                 async with asyncio.timeout(30):
-                    if turn_readback is not None and live and live.proposal:
+                    if rules_enabled:
+                        update = deterministic_update(transcript, turn_requested_field)
+                        rule_hit = update is not None
+                    if update is None and not rules_enabled and turn_readback is not None and live and live.proposal:
                         update = party_correction(transcript)
                     if update is None and live and live.proposal:
                         update = await live.proposal.resolve(transcript)
@@ -244,6 +250,10 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             except (BookingExtractionError, TimeoutError):
                 pass
             extraction_ms = (time.perf_counter() - extraction_started) * 1000
+            if measure_latency and rules_enabled:
+                await websocket.send_json({"type": "extraction_timing", "turn_id": turn_id,
+                    "method": "deterministic" if rule_hit else "fallback",
+                    "extraction_ms": extraction_ms})
 
         # Provider requests can overlap. Draft changes follow the order of completed turns.
         if previous_turn is not None:

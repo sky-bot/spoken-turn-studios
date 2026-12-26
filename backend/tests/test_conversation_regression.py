@@ -193,3 +193,31 @@ def test_saved_booking_recovered_after_disconnect_without_duplicate(conversation
         assert inventory(client) == saved
         assert len(committed(repeated)) == 1
         assert committed(repeated)[0]['reservation_id'] == receipt
+
+@pytest.mark.parametrize(("text", "changes", "fast"), [
+    ("Actually make that six guests.", {"party_size": 6}, True),
+    ("Actually at 8 PM.", {"time": "8 PM"}, True),
+    ("Actually make that six.", {"party_size": 6}, False),
+    ("Actually under Riya.", {"guest_name": "Riya"}, False),
+    ("Actually today.", {"date": "today"}, False),
+])
+def test_deterministic_updates_preserve_fields_and_require_fresh_consent(conversation, text, changes, fast):
+    client, providers = conversation
+    update = dict(date=None, time=None, party_size=None, guest_name=None, unclear_fields=[])
+    update.update(changes)
+    queue(providers, [BASE, {"transcript": text, "update": update}, {"transcript": "Yes."}])
+    before = inventory(client)
+    with client.websocket_connect(f'/ws?call_id={uuid4()}&deterministic=1&latency_timing=1') as socket:
+        initial = speak(socket, "details")
+        old = next(e for e in initial if e["type"] == "booking_draft")
+        revised = speak(socket, "correction", interrupted=True)
+        new = next(e for e in revised if e["type"] == "booking_draft")
+        assert new["draft"] == {**old["draft"], **changes}
+        assert new["draft_version"] > old["draft_version"]
+        assert not committed(revised)
+        assert inventory(client) == before
+        timing = next(e for e in revised if e["type"] == "extraction_timing")
+        assert timing["method"] == ("deterministic" if fast else "fallback")
+        booked = speak(socket, "fresh-yes")
+        assert len(committed(booked)) == 1
+    assert (text not in providers.extractions) == fast
