@@ -20,6 +20,7 @@ def summarize(calls):
             row = dict(sample, callScenario=call['scenario'], round=call['round'], configuration=call.get('configuration', 'baseline'), temperature=call.get('temperature', 'unknown'))
             row['kind'] = 'confirmation' if sample['scenario'] == 'confirmation' else ('corrected_readback' if call['scenario'] == 'interruption' else call['scenario'] + '_readback')
             components = [sample.get(k) or 0 for k in ('endOfTurnMs', 'transcriptionMs', 'extractionMs', 'reservationWriteMs', 'firstAudioMs', 'browserPlaybackMs')]
+            row['lastWordToTranscriptMs'] = (sample.get('endOfTurnMs') or 0) + (sample.get('transcriptionMs') or 0)
             row['otherMs'] = sample['lastWordToPlaybackMs'] - sum(components)
             transcript = next((e for e in call.get('wire', []) if e['type'] == 'transcript' and e['turn_id'] == sample['turnId']), {})
             timing = transcript.get('live_timing_ms', {})
@@ -58,7 +59,11 @@ if __name__ == '__main__':
                           if s['configuration'] == configuration
                           and (temperature == 'all' or s['temperature'] == temperature)
                           and (s['kind'] == 'confirmation') == (category == 'confirmation')]
-                print(temperature, category, 'n', len(values), 'median_ms', median(values), 'p95_ms', p95(values))
+                transcripts = [s['lastWordToTranscriptMs'] for s in samples
+                               if s['configuration'] == configuration
+                               and (temperature == 'all' or s['temperature'] == temperature)
+                               and (s['kind'] == 'confirmation') == (category == 'confirmation')]
+                print(temperature, category, 'transcript_median_ms', median(transcripts), 'n', len(values), 'median_ms', median(values), 'p95_ms', p95(values))
 
     print('Calls',len(calls),'passed',sum(c['status']=='passed' for c in calls),'failed',sum(c['status']!='passed' for c in calls))
     for kind in dict.fromkeys(s['kind'] for s in samples):

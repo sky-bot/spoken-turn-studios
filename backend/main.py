@@ -129,7 +129,7 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             if predictive:
                 # Trust only stable words or a final covering the latest speech.
                 key = text.casefold().strip(" .!?")
-                complete = complete and " under " in key and (key == previous or live.covered_final() is not None)
+                complete = complete and (key == previous or live.covered_final() is not None)
                 previous = key
             if live.proposal:
                 live.proposal.revise(text, complete_answer(text) and confirmation_decision(text) is None)
