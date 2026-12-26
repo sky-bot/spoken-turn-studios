@@ -1,0 +1,76 @@
+{
+  "deterministic": {
+    "attempts": 15,
+    "passed": 15,
+    "failed": 0,
+    "verified_recoveries": 15,
+    "by_scenario": {
+      "recovery_date": {
+        "attempts": 5,
+        "passed": 5
+      },
+      "recovery_early_yes": {
+        "attempts": 5,
+        "passed": 5
+      },
+      "recovery_time": {
+        "attempts": 5,
+        "passed": 5
+      }
+    },
+    "reply_latency": {
+      "clarification": {
+        "n": 15,
+        "median_ms": 3317.461999988079,
+        "p95_ms": 5037.283999999998
+      },
+      "verified_readback": {
+        "n": 15,
+        "median_ms": 3275.3210000238396,
+        "p95_ms": 4155.073999964232
+      },
+      "confirmation": {
+        "n": 15,
+        "median_ms": 2698.2046666189817,
+        "p95_ms": 5292.556000011915
+      }
+    }
+  },
+  "fixed": {
+    "attempts": 15,
+    "passed": 15,
+    "failed": 0,
+    "verified_recoveries": 15,
+    "by_scenario": {
+      "recovery_date": {
+        "attempts": 5,
+        "passed": 5
+      },
+      "recovery_early_yes": {
+        "attempts": 5,
+        "passed": 5
+      },
+      "recovery_time": {
+        "attempts": 5,
+        "passed": 5
+      }
+    },
+    "reply_latency": {
+      "clarification": {
+        "n": 15,
+        "median_ms": 3272.4259999880787,
+        "p95_ms": 4517.310000023843
+      },
+      "verified_readback": {
+        "n": 15,
+        "median_ms": 3404.678666654743,
+        "p95_ms": 7213.350000023838
+      },
+      "confirmation": {
+        "n": 15,
+        "median_ms": 2406.15933335718,
+        "p95_ms": 3944.191666618979
+      }
+    }
+  }
+}

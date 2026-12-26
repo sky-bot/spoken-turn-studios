@@ -17,7 +17,7 @@ def compare(calls):
     for label in sorted({c.get("configuration", "baseline") for c in calls}):
         selected = [c for c in calls if c.get("configuration", "baseline") == label]
         rows, playback = summarize(selected)
-        readbacks = [s for s in rows if s["kind"] != "confirmation"]
+        readbacks = [s for s in rows if s["kind"] not in ("confirmation", "clarification")]
         markers = [e for c in selected for e in c.get("wire", [])
                    if e.get("type") == "extraction_timing"]
         result[label] = {

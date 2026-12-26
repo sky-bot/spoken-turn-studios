@@ -95,3 +95,31 @@ serves the production frontend and pins the mock restaurant calendar to the serv
 startup date. Pinning prevents an inventory row from changing dates when a long
 run crosses midnight. Use a disposable database. This helper is for benchmarking;
 it does not change the application deployment.
+
+## Live clarification recovery
+
+PR #73's deterministic update mode remains opt-in. Recovery scenarios test the
+existing application conversation flow with both default and opt-in extraction.
+
+Start scripts/serve_live_benchmark.py against a disposable database and the
+production frontend. Run node scripts/compare_recovery.cjs. Five alternating
+rounds run recovery_date, recovery_time and recovery_early_yes in both modes,
+for 30 call attempts total (15 per mode). This is a recovery validation sample,
+not the 30-per-mode latency comparison used for Phase 2.
+
+The caller initially omits the date or supplies an ambiguous bare hour. The
+benchmark checks that the agent asks for the missing field, preserves the known
+details, and saves nothing. It supplies the spoken clarification, checks the
+completed read-back, sends a fresh yes, then verifies one reservation and
+duplicate receipt recovery. In recovery_early_yes it also sends yes before
+supplying the date and verifies no read-back, consent or inventory change.
+
+Use RECOVER_MISSING=1 with the ordinary benchmark scenarios to answer unexpected
+date omissions instead of stopping at the missing-date assertion. This is an
+explicit recovery mode. Standard runs retain their existing strict behavior.
+
+Report results using python scripts/report_recovery.py followed by the combined
+samples.jsonl path and an optional summary output path. Clarification audio is
+separate from verified read-back latency. Raw failures remain in the output and
+make the runner exit nonzero. Keep the synthetic fixture provenance in
+tests/fixtures/recovery/README.md with any results.

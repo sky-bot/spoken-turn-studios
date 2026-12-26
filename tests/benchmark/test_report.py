@@ -20,5 +20,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([r["kind"] for r in rows], ["corrected_readback", "confirmation"])
         self.assertEqual(playback, [])
 
+
+class ClarificationTests(unittest.TestCase):
+    def test_questions_are_separate_from_verified_readback(self):
+        calls = [dict(scenario="recovery_date", round=1, latency=[
+            dict(turnId="question", scenario="correction", lastWordToPlaybackMs=2000),
+            dict(turnId="answer", scenario="correction", lastWordToPlaybackMs=3000)],
+            wire=[dict(type="booking_question", turn_id="question"),
+                  dict(type="booking_readback", turn_id="answer")])]
+        rows, _ = report.summarize(calls)
+        self.assertEqual([r["kind"] for r in rows], ["clarification", "recovery_date_readback"])
+
 if __name__ == "__main__":
     unittest.main()
