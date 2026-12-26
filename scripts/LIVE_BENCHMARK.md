@@ -51,3 +51,47 @@ Run the offline reporter checks with
 ```powershell
 python -m unittest discover -s tests/benchmark -v
 ```
+
+## Phase 2 deterministic correction comparison
+
+Open the application with deterministic=1 to enable the single-field rules.
+The default uses normal extraction. Rule attempts run only on the final transcript.
+Explicit party-size and time phrases are supported. Bare numbers require a unique
+requested field. Ambiguous numbers, negation, extra constraints, names, dates and
+mixed corrections use normal extraction. Existing draft application and consent
+validation handle the result in turn order.
+
+Run node scripts/compare_deterministic.cjs with COMPARISON_DIR set to a fresh output
+directory. Six rounds produce 30 calls per mode across pause, in-sentence correction,
+ambiguous interruption, explicit party correction and explicit time correction.
+Mode order reverses each round. Both modes retain fixed endpointing and use the
+same providers and WAV fixtures. DETERMINISTIC=1 also enables the rules when running
+scripts/benchmark_main_live.cjs directly.
+
+The extra fixtures are in tests/fixtures/deterministic. Their README records the
+spoken text and regeneration command. Rule hits and fallbacks appear as
+extraction_timing messages in measured sessions. Include all fallback turns when
+reporting overall extraction and response latency. Report the eligible corrections
+separately so coverage does not hide misses. Reservation writes still require yes.
+
+Generate aggregate statistics without transcripts using
+
+```powershell
+python scripts/report_deterministic.py .tmp/deterministic-comparison/samples.jsonl .tmp/deterministic-comparison/summary.json
+```
+
+Rule-attempt counts include original replies later interrupted, while completed
+read-back statistics exclude those interrupted replies. Keep these denominators
+separate when interpreting hit rates and model calls avoided.
+
+For new runs, build the frontend, configure the provider environment and start
+
+```powershell
+python scripts/serve_live_benchmark.py --database .tmp/benchmark.sqlite3 --port 8250
+```
+
+This helper binds to loopback, runs migrations on the chosen benchmark database,
+serves the production frontend and pins the mock restaurant calendar to the server
+startup date. Pinning prevents an inventory row from changing dates when a long
+run crosses midnight. Use a disposable database. This helper is for benchmarking;
+it does not change the application deployment.

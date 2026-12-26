@@ -21,7 +21,7 @@ async function main() {
 
   await fs.mkdir(output, { recursive: true })
   const clips = {}
-  for (const file of ['hands-free/pause.wav', 'hands-free/correction.wav', 'conversation/interrupt.wav', 'latency/confirmation.wav'])
+  for (const file of ['hands-free/pause.wav', 'hands-free/correction.wav', 'conversation/interrupt.wav', 'latency/confirmation.wav', 'deterministic/party.wav', 'deterministic/time.wav'])
     clips[file] = (await fs.readFile(path.resolve('tests/fixtures', file))).toString('base64')
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge', headless: true,
     args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -123,7 +123,7 @@ async function main() {
           page.on('websocket', socket => { callUrl = socket.url() })
           const inventory = async () => (await (await context.request.get(origin + '/auth/demo-reservations')).json())[1]
           const before = await inventory()
-          await page.goto(origin + '/?latency=1')
+          await page.goto(origin + '/?latency=1&deterministic=' + (process.env.DETERMINISTIC || '0'))
           await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
           assert.equal(await page.locator('#booking-model').inputValue(), 'gpt-5.4-mini')
           await page.getByText('Connected', { exact: true }).waitFor()
@@ -141,25 +141,30 @@ async function main() {
           assert.deepEqual({ ...initial[0].draft, time: '7 PM' }, { date: 'Tomorrow', time: '7 PM', party_size: 4, guest_name: 'Priya' })
           assert.equal(initial[0].draft.time.toLowerCase().replace(/[ .]/g, ''), '7pm')
           assert.deepEqual(await inventory(), before)
-          if (scenario === 'interruption') {
+          if (['interruption', 'party', 'time'].includes(scenario)) {
             const oldTurn = initial[0].turn_id
             const stops = await page.evaluate(() => window.stops.length)
             await page.waitForTimeout(200)
-            await page.evaluate(() => window.feed('conversation/interrupt.wav'))
+            await page.evaluate(file => window.feed(file), scenario === 'party' ? 'deterministic/party.wav' : scenario === 'time' ? 'deterministic/time.wav' : 'conversation/interrupt.wav')
             await page.waitForFunction(count => window.stops.length > count, stops)
             result.interruption = await page.evaluate(count => {
               const detected = window.vad.filter(e => e.type === 'speech_started')[1].at
-              const injected = window.injected.find(e => e.file === 'conversation/interrupt.wav')
+              const injected = window.injected.find(e => e.file === 'conversation/interrupt.wav' || e.file === 'deterministic/party.wav' || e.file === 'deterministic/time.wav')
               const stopped = window.stops[count].at
               return { detectedToStopMs: stopped - detected, callerOnsetToStopMs: stopped - injected.voiceAt,
                 detectionMs: detected - injected.voiceAt, baseLatencyMs: (window.ac.baseLatency || 0) * 1000,
                 outputLatencyMs: (window.ac.outputLatency || 0) * 1000 }
             }, stops)
-            await page.waitForFunction(() => document.body.innerText.includes('for 6 guests'))
+            await page.waitForFunction(scenario => window.wire.filter(e => e.type === 'booking_draft' && !e.restored).length === 2, scenario)
             await playing.waitFor()
             const revised = await drafts()
             assert.equal(revised.length, 2)
-            assert.deepEqual(revised[1].draft, { ...initial[0].draft, party_size: 6 })
+            if (scenario === 'time') {
+              assert.deepEqual({ ...revised[1].draft, time: initial[0].draft.time }, initial[0].draft)
+              assert.match(revised[1].draft.time.toLowerCase().replace(/[ .]/g, ''), /^(8|eight)pm$/)
+            } else {
+              assert.deepEqual(revised[1].draft, { ...initial[0].draft, party_size: 6 })
+            }
             assert.ok(revised[1].draft_version > initial[0].draft_version)
             const stale = await page.evaluate(oldTurn => {
               const start = window.wire.findIndex(e => e.type === 'turn_started' && e.interrupted_readback)
@@ -175,7 +180,7 @@ async function main() {
           await page.waitForTimeout(300)
           await page.evaluate(() => window.feed('latency/confirmation.wav'))
           await page.getByText('Call ended', { exact: true }).waitFor()
-          const after = await inventory(), guests = scenario === 'interruption' ? 6 : 4
+          const after = await inventory(), guests = ['interruption', 'party'].includes(scenario) ? 6 : 4
           assert.deepEqual(after, { ...before, reservations: before.reservations - 1, guests: before.guests - guests })
           const measured = await page.evaluate(() => ({
             wire: window.wire, schedule: window.schedule, vad: window.vad,
