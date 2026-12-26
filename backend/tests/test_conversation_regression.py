@@ -221,3 +221,42 @@ def test_deterministic_updates_preserve_fields_and_require_fresh_consent(convers
         booked = speak(socket, "fresh-yes")
         assert len(committed(booked)) == 1
     assert (text not in providers.extractions) == fast
+
+@pytest.mark.parametrize("field", ["date", "time"])
+@pytest.mark.parametrize("early_yes", [False, True])
+@pytest.mark.parametrize("deterministic", ["0", "1"])
+def test_missing_detail_recovery_keeps_context_and_requires_new_yes(conversation, field, early_yes, deterministic):
+    client, providers = conversation
+    initial = dict(BASE["update"])
+    initial[field] = None
+    answer = "Tomorrow." if field == "date" else "7 PM."
+    patch = dict(date=None, time=None, party_size=None, guest_name=None, unclear_fields=[])
+    patch[field] = "Tomorrow" if field == "date" else "7 PM"
+    turns = [{"transcript": "At 7 PM for four under Priya." if field == "date"
+              else "Tomorrow at seven for four under Priya.", "update": initial}]
+    if early_yes:
+        turns.append({"transcript": "Yes."})
+    turns += [{"transcript": answer, "update": patch}, {"transcript": "Yes."}]
+    queue(providers, turns)
+    before = inventory(client)
+    with client.websocket_connect(f'/ws?call_id={uuid4()}&deterministic={deterministic}') as socket:
+        prompt = speak(socket, "incomplete")
+        assert next(e for e in prompt if e["type"] == "booking_question")["field"] == field
+        assert not any(e["type"] == "booking_readback" for e in prompt)
+        old = next(e for e in prompt if e["type"] == "booking_draft")
+        if early_yes:
+            premature = speak(socket, "early-yes")
+            assert not any(e["type"] in ("booking_readback", "booking_confirmation") for e in premature)
+            assert not committed(premature)
+            assert inventory(client) == before
+        repaired = speak(socket, "answer")
+        draft = next(e for e in repaired if e["type"] == "booking_draft")
+        expected = {k: v for k, v in BASE["update"].items() if k != "unclear_fields"}
+        assert draft["draft"] == expected
+        assert draft["draft_version"] > old["draft_version"]
+        assert any(e["type"] == "booking_readback" for e in repaired)
+        assert not committed(repaired)
+        assert inventory(client) == before
+        saved = speak(socket, "fresh-yes")
+        assert len(committed(saved)) == 1
+    assert not providers.turns

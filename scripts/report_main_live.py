@@ -19,6 +19,10 @@ def summarize(calls):
                 continue
             row = dict(sample, callScenario=call['scenario'], round=call['round'], configuration=call.get('configuration', 'baseline'), temperature=call.get('temperature', 'unknown'))
             row['kind'] = 'confirmation' if sample['scenario'] == 'confirmation' else ('corrected_readback' if call['scenario'] == 'interruption' else call['scenario'] + '_readback')
+            reply = next((e for e in call.get('wire', []) if e.get('turn_id') == sample['turnId']
+                          and e.get('type') in ('booking_question', 'booking_retry')), None)
+            if reply is not None:
+                row['kind'] = 'clarification'
             components = [sample.get(k) or 0 for k in ('endOfTurnMs', 'transcriptionMs', 'extractionMs', 'reservationWriteMs', 'firstAudioMs', 'browserPlaybackMs')]
             row['otherMs'] = sample['lastWordToPlaybackMs'] - sum(components)
             transcript = next((e for e in call.get('wire', []) if e['type'] == 'transcript' and e['turn_id'] == sample['turnId']), {})
@@ -53,11 +57,11 @@ if __name__ == '__main__':
         group = [c for c in calls if c.get('configuration', 'baseline') == configuration]
         print('Configuration', configuration, 'calls', len(group), 'minimum_met', len(group) >= 30)
         for temperature in ('all', 'cold', 'warm', 'unknown'):
-            for category in ('readback', 'confirmation'):
+            for category in ('readback', 'confirmation', 'clarification'):
                 values = [s['lastWordToPlaybackMs'] for s in samples
                           if s['configuration'] == configuration
                           and (temperature == 'all' or s['temperature'] == temperature)
-                          and (s['kind'] == 'confirmation') == (category == 'confirmation')]
+                          and (s['kind'] if s['kind'] in ('confirmation', 'clarification') else 'readback') == category]
                 print(temperature, category, 'n', len(values), 'median_ms', median(values), 'p95_ms', p95(values))
 
     print('Calls',len(calls),'passed',sum(c['status']=='passed' for c in calls),'failed',sum(c['status']!='passed' for c in calls))

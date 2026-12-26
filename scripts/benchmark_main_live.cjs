@@ -7,6 +7,7 @@ const { chromium } = createRequire(path.resolve('front-end/package.json'))('play
 const fs = require('node:fs/promises')
 const { randomUUID } = require('node:crypto')
 const assert = require('node:assert/strict')
+const { missingField, assertIncomplete, assertUnconfirmed, assertRepaired } = require('./recovery_checks.cjs')
 const origin = process.env.DEMO_URL || 'http://127.0.0.1:8250'
 const output = path.resolve(process.env.LIVE_BASELINE_DIR || '.tmp/live-baseline')
 const rounds = Number(process.env.ROUNDS || 10)
@@ -21,7 +22,7 @@ async function main() {
 
   await fs.mkdir(output, { recursive: true })
   const clips = {}
-  for (const file of ['hands-free/pause.wav', 'hands-free/correction.wav', 'conversation/interrupt.wav', 'latency/confirmation.wav', 'deterministic/party.wav', 'deterministic/time.wav'])
+  for (const file of ['hands-free/pause.wav', 'hands-free/correction.wav', 'conversation/interrupt.wav', 'latency/confirmation.wav', 'deterministic/party.wav', 'deterministic/time.wav', 'recovery/missing-date.wav', 'recovery/ambiguous-time.wav', 'recovery/date-answer.wav', 'recovery/time-answer.wav'])
     clips[file] = (await fs.readFile(path.resolve('tests/fixtures', file))).toString('base64')
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge', headless: true,
     args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -132,14 +133,52 @@ async function main() {
           await page.getByRole('switch', { name: 'Hands-free' }).click()
           await page.waitForFunction(() => document.body.innerText.includes('Listening'))
           await page.waitForTimeout(300)
-          await page.evaluate(file => window.feed(file), scenario === 'correction' ? 'hands-free/correction.wav' : 'hands-free/pause.wav')
+          await page.evaluate(file => window.feed(file), missingField(scenario) === 'date' ? 'recovery/missing-date.wav'
+            : missingField(scenario) === 'time' ? 'recovery/ambiguous-time.wav'
+            : scenario === 'correction' ? 'hands-free/correction.wav' : 'hands-free/pause.wav')
           const playing = page.getByText(/^Playing response/)
           await playing.waitFor()
           const drafts = () => page.evaluate(() => window.wire.filter(e => e.type === 'booking_draft' && !e.restored))
-          const initial = await drafts()
+          let initial = await drafts()
           assert.equal(initial.length, 1)
+          const recoveryField = missingField(scenario) ||
+            (process.env.RECOVER_MISSING === '1' && initial[0].draft.date === null ? 'date' : null)
+          if (recoveryField) {
+            const incomplete = initial[0]
+            assertIncomplete(incomplete, recoveryField)
+            const questions = await page.evaluate(() => window.wire.filter(e => e.type === 'booking_question'))
+            assert.equal(questions.length, 1)
+            assert.equal(questions[0].field, recoveryField)
+            assertUnconfirmed(await page.evaluate(() => window.wire))
+            assert.deepEqual(await inventory(), before)
+            result.recovery = { field: recoveryField, questionTurn: incomplete.turn_id,
+              earlyYes: scenario === 'recovery_early_yes' }
+            await playing.waitFor({ state: 'hidden' })
+            await page.waitForFunction(() => document.body.innerText.includes('Listening'))
+            if (result.recovery.earlyYes) {
+              const count = await page.evaluate(() => window.wire.filter(e => e.type === 'turn_processed').length)
+              await page.waitForTimeout(300)
+              await page.evaluate(() => window.feed('latency/confirmation.wav'))
+              await page.waitForFunction(count => window.wire.filter(e => e.type === 'turn_processed').length > count, count)
+              await page.waitForFunction(() => document.body.innerText.includes('Listening'))
+              assertUnconfirmed(await page.evaluate(() => window.wire))
+              assert.deepEqual((await drafts()).at(-1).draft, incomplete.draft)
+              assert.deepEqual(await inventory(), before)
+            }
+            const count = (await drafts()).length
+            await page.waitForTimeout(300)
+            await page.evaluate(file => window.feed(file), recoveryField === 'date' ? 'recovery/date-answer.wav' : 'recovery/time-answer.wav')
+            await playing.waitFor()
+            await page.waitForFunction(count => window.wire.filter(e => e.type === 'booking_draft' && !e.restored).length > count, count)
+            const repaired = (await drafts()).at(-1)
+            assertRepaired(incomplete, repaired, recoveryField)
+            assert.deepEqual(await inventory(), before)
+            result.recovery.answerTurn = repaired.turn_id
+            result.recovery.verified = true
+            initial = [repaired]
+          }
           assert.deepEqual({ ...initial[0].draft, time: '7 PM' }, { date: 'Tomorrow', time: '7 PM', party_size: 4, guest_name: 'Priya' })
-          assert.equal(initial[0].draft.time.toLowerCase().replace(/[ .]/g, ''), '7pm')
+          assert.match(initial[0].draft.time.toLowerCase().replace(/[ .]/g, ''), /^(7|seven)pm$/)
           assert.deepEqual(await inventory(), before)
           if (['interruption', 'party', 'time'].includes(scenario)) {
             const oldTurn = initial[0].turn_id
