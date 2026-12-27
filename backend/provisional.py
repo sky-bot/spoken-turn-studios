@@ -28,6 +28,7 @@ class Provisional:
         self.timing = timing
         self.key = None
         self.task = None
+        self.on_ready = None
 
     def cancel(self):
         if self.task is not None:
@@ -50,7 +51,10 @@ class Provisional:
         self.timing["speculative_calls"] = 1
         try:
             async with asyncio.timeout(8):
-                return await self.extractor.extract(text, self.fields)
+                result = await self.extractor.extract(text, self.fields)
+                if self.on_ready is not None:
+                    self.on_ready(text, result)
+                return result
         except (BookingExtractionError, TimeoutError):
             return None
 

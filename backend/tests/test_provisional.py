@@ -35,3 +35,16 @@ def test_party_correction_is_narrow():
     assert party_correction("Actually, make that six.").party_size == 6
     for phrase in ("make that six PM", "make that six or seven", "yes", "make that zero"):
         assert party_correction(phrase) is None
+
+def test_readiness_callback_preserves_matching_extraction_result():
+    async def check():
+        extractor = AsyncMock()
+        result = object()
+        extractor.extract.return_value = result
+        proposal = Provisional(extractor, None, {})
+        seen = []
+        proposal.on_ready = lambda text, update: seen.append((text, update))
+        proposal.revise("Four under Priya", True)
+        assert await proposal.resolve("Four under Priya.") is result
+        assert seen == [("Four under Priya", result)]
+    asyncio.run(check())

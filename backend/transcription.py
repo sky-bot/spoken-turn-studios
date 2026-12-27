@@ -118,6 +118,9 @@ class DeepgramLiveTurn:
             raise TranscriptionError("Live transcription failed") from exc
 
     def cancel(self) -> None:
+        probe = getattr(self, "speech_probe", None)
+        if probe is not None:
+            probe.close()
         if self.proposal:
             self.proposal.cancel()
         self._task.cancel()

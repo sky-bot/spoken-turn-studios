@@ -221,3 +221,48 @@ def test_deterministic_updates_preserve_fields_and_require_fresh_consent(convers
         booked = speak(socket, "fresh-yes")
         assert len(committed(booked)) == 1
     assert (text not in providers.extractions) == fast
+
+def test_speech_probe_observes_early_candidate_through_real_websocket(conversation, monkeypatch):
+    import asyncio
+    from time import perf_counter
+    client, providers = conversation
+    correction = {"transcript": "Make that six guests.",
+                  "update": dict(date=None, time=None, party_size=6, guest_name=None, unclear_fields=[])}
+    queue(providers, [BASE, correction])
+
+    class EarlyStream:
+        def __init__(self, text):
+            self.text = text
+            self.on_revision = None
+            self.proposal = None
+            self.timings = {}
+            self.started = perf_counter()
+            self.revision_task = None
+        def mark(self, event):
+            self.timings[event] = (perf_counter() - self.started) * 1000
+        def feed(self, pcm):
+            if self.revision_task is None:
+                self.revision_task = asyncio.create_task(self.on_revision(self.text))
+        async def finish(self):
+            await self.revision_task
+            await asyncio.sleep(.25)
+            return self.text
+        def cancel(self):
+            if self.revision_task is not None:
+                self.revision_task.cancel()
+
+    def stream(sample_rate):
+        text = providers.turns.pop(0)["transcript"]
+        providers.transcripts.append(text)
+        return EarlyStream(text)
+    monkeypatch.setattr(providers, "start_stream", stream, raising=False)
+    before = inventory(client)
+    with client.websocket_connect(f'/ws?call_id={uuid4()}&deterministic=1&speculation_probe=1&latency_timing=1') as socket:
+        speak(socket, "initial")
+        corrected = speak(socket, "correction", interrupted=True)
+        probe = next(e for e in corrected if e["type"] == "speech_probe")
+        assert probe["matched"]
+        assert probe["source"] == "deterministic"
+        assert probe["overlap_ms"] > 0
+        assert inventory(client) == before
+        assert not committed(corrected)

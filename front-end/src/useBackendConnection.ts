@@ -54,6 +54,7 @@ export function useBackendConnection(enabled: boolean, model = "local", measureL
       backendUrl.searchParams.set('call_id', callId.current)
       backendUrl.searchParams.set('model', model)
       if (new URLSearchParams(window.location.search).get('lead') === '1') backendUrl.searchParams.set('lead', '1')
+      if (new URLSearchParams(window.location.search).get('speculation_probe') === '1') backendUrl.searchParams.set('speculation_probe', '1')
       if (new URLSearchParams(window.location.search).get('deterministic') === '1') backendUrl.searchParams.set('deterministic', '1')
       if (new URLSearchParams(window.location.search).get('precompute') === '1') {
         backendUrl.searchParams.set('precompute', '1')

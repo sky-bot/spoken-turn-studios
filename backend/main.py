@@ -29,6 +29,7 @@ from transcription import complete_answer, TRANSCRIPTION_TIMEOUT_SECONDS, Deepgr
 from wav_encoder import encode_wav
 from provisional import Provisional, party_correction
 from deterministic_updates import deterministic_update
+from speech_probe import SpeechProbe
 
 
 logger = logging.getLogger('uvicorn.error')
@@ -116,10 +117,20 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
     lead_used = False
 
     def observe_turn(live, turn_id):
+        probe_enabled = websocket.query_params.get("speculation_probe") == "1"
+        live.speech_probe = (
+            SpeechProbe(booking, requested_field_at_start,
+                        websocket.query_params.get("deterministic") == "1")
+            if probe_enabled else None
+        )
         if openai_client is not None and websocket.query_params.get("precompute") == "1":
             live.proposal = Provisional(booking_extractor, requested_field_at_start, live.timings)
+            if live.speech_probe is not None:
+                live.proposal.on_ready = live.speech_probe.offer
 
         async def revision(text):
+            if live.speech_probe is not None:
+                live.speech_probe.revise(text)
             if live.proposal:
                 live.proposal.revise(text, complete_answer(text) and confirmation_decision(text) is None)
             async with send_lock:
@@ -265,9 +276,14 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
             if booking.clear_if_reset() or (decision is None and update is None):
                 call.last_response = None
                 booking.requested_field = None
+            previous_version = booking.draft.version
             events = booking.respond(turn_id, transcript, decision, update, turn_readback)
             reservation_write_ms = booking.last_booking_write_ms
             response = next((event for event in events if "text" in event), None)
+            probe = getattr(live, "speech_probe", None)
+            if probe is not None and decision is None:
+                await websocket.send_json({"type": "speech_probe", "turn_id": turn_id,
+                    **probe.validate(transcript, response, previous_version, booking.draft.draft.model_dump())})
             if call.drop_next_booking or turn_readback is not None:
                 logger.info(
                     "booking_confirmation turn=%s decision=%s readback_version=%s draft_version=%s "
@@ -361,6 +377,9 @@ async def audio_turn(websocket: WebSocket, call_id: UUID | None = None, model: s
         except WebSocketDisconnect:
             return
         finally:
+            probe = getattr(live, "speech_probe", None)
+            if probe is not None:
+                probe.close()
             if live and live.proposal:
                 live.proposal.cancel()
 

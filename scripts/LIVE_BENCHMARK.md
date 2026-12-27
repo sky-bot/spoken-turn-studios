@@ -95,3 +95,28 @@ serves the production frontend and pins the mock restaurant calendar to the serv
 startup date. Pinning prevents an inventory row from changing dates when a long
 run crosses midnight. Use a disposable database. This helper is for benchmarking;
 it does not change the application deployment.
+
+## Speculative speech feasibility
+
+SPECULATION_PROBE=1 enables readiness measurement in scripts/benchmark_main_live.cjs.
+PRECOMPUTE=1 enables the existing provisional draft path and DETERMINISTIC=1 enables
+the existing single-field rules. The probe previews a read-back on copied draft
+state, checks availability without writing inventory, and records whether the final
+turn, base draft version, fields and exact read-back text match.
+
+Deterministic interims qualify after two consistent revisions or 150 ms unchanged.
+Provisional model results can also supply a complete candidate. A revision or
+cancellation clears pending work. The probe never synthesizes speculative audio.
+
+Run scripts/compare_speech_probe.cjs against scripts/serve_live_benchmark.py for
+two alternating five-scenario rounds (20 calls total). Both modes retain fixed
+endpointing, PRECOMPUTE=1 and DETERMINISTIC=1. The fixed mode uses preconnected
+ordinary synthesis; the probe mode adds readiness measurement only. This is a
+feasibility comparison, not a buffered-synthesis performance claim.
+
+Process samples.jsonl with scripts/report_speech_probe.py. Its optimistic hidden
+startup bound is min(matching overlap, measured ordinary first-audio startup),
+including zero for misses. This ignores extra connection and scheduling costs
+and must not be presented as an achieved speedup. Defer buffering if usable
+overlap is absent. Speculative generation requires a separate safety-checked
+implementation once a positive readiness window is established.

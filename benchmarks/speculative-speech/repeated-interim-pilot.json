@@ -1,0 +1,55 @@
+{
+  "feasibility": {
+    "attempts": 10,
+    "passed": 8,
+    "failed": 2,
+    "readback": {
+      "n": 9,
+      "median_ms": 2914.8726666547445,
+      "p95_ms": 9097.50200001192
+    },
+    "confirmation": {
+      "n": 9,
+      "median_ms": 3006.7276666785874,
+      "p95_ms": 11554.698999976157
+    },
+    "first_audio": {
+      "n": 9,
+      "median_ms": 303.30999998841435,
+      "p95_ms": 406.36930003529415
+    },
+    "readback_by_startup_order": {
+      "cold": {
+        "n": 5,
+        "median_ms": 2895.222000023843,
+        "p95_ms": 9097.50200001192
+      },
+      "warm": {
+        "n": 4,
+        "median_ms": 2998.499833345253,
+        "p95_ms": 7743.199000023842
+      }
+    },
+    "candidate_checks": 14,
+    "matching_checks": 0,
+    "offered": 0,
+    "discarded": 0,
+    "interim_revisions": 0,
+    "deterministic_eligible_revisions": 0,
+    "reasons": {
+      "no_complete_candidate": 14
+    },
+    "matching_overlap": {
+      "n": 0,
+      "median_ms": null,
+      "p95_ms": null
+    },
+    "optimistic_hidden_startup_bound": {
+      "n": 9,
+      "median_ms": 0,
+      "p95_ms": 0
+    },
+    "provisional_requests": 2,
+    "provisional_reuses": 0
+  }
+}
