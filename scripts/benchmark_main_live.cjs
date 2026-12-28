@@ -123,7 +123,7 @@ async function main() {
           page.on('websocket', socket => { callUrl = socket.url() })
           const inventory = async () => (await (await context.request.get(origin + '/auth/demo-reservations')).json())[1]
           const before = await inventory()
-          await page.goto(origin + '/?latency=1&deterministic=' + (process.env.DETERMINISTIC || '0'))
+          await page.goto(origin + '/?latency=1&deterministic=' + (process.env.DETERMINISTIC || '0') + '&precompute=' + (process.env.PRECOMPUTE || '0') + '&speculation_probe=' + (process.env.SPECULATION_PROBE || '0'))
           await page.evaluate(() => sessionStorage.setItem('booking-latency-scenario', 'correction'))
           assert.equal(await page.locator('#booking-model').inputValue(), 'gpt-5.4-mini')
           await page.getByText('Connected', { exact: true }).waitFor()

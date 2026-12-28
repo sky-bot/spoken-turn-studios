@@ -1,0 +1,55 @@
+{
+  "stability-probe": {
+    "attempts": 10,
+    "passed": 10,
+    "failed": 0,
+    "readback": {
+      "n": 10,
+      "median_ms": 2959.8144999880788,
+      "p95_ms": 8131.5056666547425
+    },
+    "confirmation": {
+      "n": 10,
+      "median_ms": 2677.4004999999997,
+      "p95_ms": 4221.47199998808
+    },
+    "first_audio": {
+      "n": 10,
+      "median_ms": 308.12000000150874,
+      "p95_ms": 384.2296000220813
+    },
+    "readback_by_startup_order": {
+      "cold": {
+        "n": 5,
+        "median_ms": 2977.757333321413,
+        "p95_ms": 4467.774666666666
+      },
+      "warm": {
+        "n": 5,
+        "median_ms": 2941.8716666547443,
+        "p95_ms": 8131.5056666547425
+      }
+    },
+    "candidate_checks": 16,
+    "matching_checks": 0,
+    "offered": 0,
+    "discarded": 0,
+    "interim_revisions": 56,
+    "deterministic_eligible_revisions": 0,
+    "reasons": {
+      "no_complete_candidate": 16
+    },
+    "matching_overlap": {
+      "n": 0,
+      "median_ms": null,
+      "p95_ms": null
+    },
+    "optimistic_hidden_startup_bound": {
+      "n": 10,
+      "median_ms": 0.0,
+      "p95_ms": 0
+    },
+    "provisional_requests": 2,
+    "provisional_reuses": 0
+  }
+}

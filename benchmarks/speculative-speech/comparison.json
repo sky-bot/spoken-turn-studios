@@ -1,0 +1,102 @@
+{
+  "fixed": {
+    "attempts": 10,
+    "passed": 10,
+    "failed": 0,
+    "readback": {
+      "n": 10,
+      "median_ms": 3479.597166660706,
+      "p95_ms": 7952.329333369096
+    },
+    "confirmation": {
+      "n": 10,
+      "median_ms": 2962.080833369093,
+      "p95_ms": 4741.099000000002
+    },
+    "first_audio": {
+      "n": 10,
+      "median_ms": 316.58590002916753,
+      "p95_ms": 398.88549997704104
+    },
+    "readback_by_startup_order": {
+      "cold": {
+        "n": 5,
+        "median_ms": 3331.5466666666653,
+        "p95_ms": 7011.812666618982
+      },
+      "warm": {
+        "n": 5,
+        "median_ms": 3933.3000000238426,
+        "p95_ms": 7952.329333369096
+      }
+    },
+    "candidate_checks": 0,
+    "matching_checks": 0,
+    "offered": 0,
+    "discarded": 0,
+    "interim_revisions": 0,
+    "deterministic_eligible_revisions": 0,
+    "reasons": {},
+    "matching_overlap": {
+      "n": 0,
+      "median_ms": null,
+      "p95_ms": null
+    },
+    "optimistic_hidden_startup_bound": null,
+    "provisional_requests": 1,
+    "provisional_reuses": 0
+  },
+  "probe": {
+    "attempts": 10,
+    "passed": 10,
+    "failed": 0,
+    "readback": {
+      "n": 10,
+      "median_ms": 3399.547166672627,
+      "p95_ms": 9341.668666666668
+    },
+    "confirmation": {
+      "n": 10,
+      "median_ms": 2795.9616666368656,
+      "p95_ms": 5332.237333345252
+    },
+    "first_audio": {
+      "n": 10,
+      "median_ms": 309.0899999951944,
+      "p95_ms": 389.00700001977384
+    },
+    "readback_by_startup_order": {
+      "cold": {
+        "n": 5,
+        "median_ms": 3926.81199998808,
+        "p95_ms": 9341.668666666668
+      },
+      "warm": {
+        "n": 5,
+        "median_ms": 3200.976999988081,
+        "p95_ms": 6993.024999999998
+      }
+    },
+    "candidate_checks": 16,
+    "matching_checks": 0,
+    "offered": 0,
+    "discarded": 0,
+    "interim_revisions": 40,
+    "deterministic_eligible_revisions": 0,
+    "reasons": {
+      "no_complete_candidate": 16
+    },
+    "matching_overlap": {
+      "n": 0,
+      "median_ms": null,
+      "p95_ms": null
+    },
+    "optimistic_hidden_startup_bound": {
+      "n": 10,
+      "median_ms": 0.0,
+      "p95_ms": 0
+    },
+    "provisional_requests": 0,
+    "provisional_reuses": 0
+  }
+}
